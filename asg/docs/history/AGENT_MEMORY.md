@@ -31262,3 +31262,20 @@ observation and check actual editor text for late change callbacks.
 Keep current folder edits effective between a notification and repaint.
 In the native linked plan test, only ASG_PUBLISHER_SDK enables the
 physical SDK read. The default Mac case cancels before the read.
+
+## 1 January 2027 — Scope of linked Dart findings (#404)
+
+PR #1717 merged at 5d2dce44. The scratch Flutter title test passed on
+the replacement while the isolated Dart check could not resolve the
+Flutter import. Both results describe their own scope. The typed
+incomplete status drives guidance in the UI and advisory prompt.
+Keep the stored observation and context bytes unchanged so historical
+answers still identify the original observation.
+
+The draft review receives the historical observation only from a
+matching typed advisory context. The original source for planning
+can be newer. Folder history alone does not establish this link.
+The opt-in macOS linked-plan fixture needs ASG_PUBLISHER_SDK to
+exercise the SDK and saved observation. With ASG_REAL_INFERENCE=true
+and ASG_FLUTTER_SDK it also checks the title and the live answer.
+The review decisions and title replacement are fixed test inputs.

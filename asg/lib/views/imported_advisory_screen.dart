@@ -92,6 +92,7 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
             if (request.context
                 case SavedDiagnosticsAdvisoryContext diagnostic) ...[
               SavedDiagnosticSource(saved: diagnostic.saved),
+              DiagnosticScopeNotice(observation: diagnostic.saved.observation),
               SelectableText(
                 'Saved observation SHA-256: ${diagnostic.observationDigest}',
               ),
@@ -299,6 +300,7 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
                 'Saved diagnostic observation · historical, untrusted',
               ),
               SavedDiagnosticSource(saved: diagnostic.saved),
+              DiagnosticScopeNotice(observation: diagnostic.saved.observation),
               SelectableText(
                 'Observation SHA-256: ${diagnostic.observationDigest}',
               ),

@@ -3,6 +3,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:asg/controllers/advisory_plan_draft_controller.dart';
+import 'package:asg/controllers/imported_advisory_controller.dart';
 import 'package:asg/controllers/imported_linked_commit_copy_controller.dart';
 import 'package:asg/controllers/imported_linked_commit_edit_comparison_controller.dart';
 import 'package:asg/controllers/imported_linked_commit_edit_controller.dart';
@@ -14,11 +16,14 @@ import 'package:asg/models/imported_linked_commit_copy_record.dart';
 import 'package:asg/models/imported_linked_commit_edit_record.dart';
 import 'package:asg/models/imported_linked_commit_source_history.dart';
 import 'package:asg/models/imported_linked_commit_source_intent.dart';
+import 'package:asg/models/imported_linked_dart_diagnostics.dart';
 import 'package:asg/models/imported_linked_head_index_intent.dart';
 import 'package:asg/models/imported_linked_index_intent.dart';
 import 'package:asg/models/imported_linked_workfile_intent.dart';
 import 'package:asg/models/imported_workfile_comparison.dart';
 import 'package:asg/models/project_inspection.dart';
+import 'package:asg/models/saved_diagnostics_advisory_context.dart';
+import 'package:asg/services/imported_advisory_store.dart';
 import 'package:asg/services/imported_head_index_host_native.dart';
 import 'package:asg/services/imported_index_host_native.dart';
 import 'package:asg/services/imported_linked_commit_copy_store.dart';
@@ -27,8 +32,14 @@ import 'package:asg/services/imported_linked_commit_edit_comparison_store.dart';
 import 'package:asg/services/imported_linked_commit_edit_store.dart';
 import 'package:asg/services/imported_linked_commit_proposal_store.dart';
 import 'package:asg/services/imported_linked_commit_source_host_native.dart';
+import 'package:asg/services/imported_linked_dart_diagnostics_host_factory.dart';
+import 'package:asg/services/imported_linked_dart_diagnostics_store.dart';
+import 'package:asg/services/imported_plan_store.dart';
 import 'package:asg/services/imported_workfile_host_native.dart';
 import 'package:asg/services/project_inspector.dart';
+import 'package:asg/services/record_storage.dart';
+import 'package:asg/services/saved_linked_dart_observation_store.dart';
+import 'package:asg/views/imported_advisory_screen.dart';
 import 'package:asg/views/imported_linked_commit_edit_comparison_screen.dart';
 import 'package:asg/views/imported_linked_commit_edit_screen.dart';
 import 'package:asg/views/imported_linked_dart_diagnostics_screen.dart';
@@ -37,6 +48,8 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'imported_linked_commit_context_test.dart' show linkedContext;
+import 'initial_request_live_readiness.dart';
+import 'live_model_config.dart' show liveModelId;
 import 'imported_linked_plan_save_test.dart'
     show reviewLinkedPlan, settleLinkedCopy, original, replacement;
 
@@ -174,7 +187,7 @@ Future<void> _compareCopies(
   expect(t.widget<OutlinedButton>(sdk).onPressed, isNotNull);
 }
 
-Future<void> _reviewSdkRead(
+Future<String?> _reviewSdkRead(
   WidgetTester t,
   ImportedLinkedDartDiagnosticsController owner,
   ImportedLinkedCommitEditComparisonController comparison,
@@ -240,8 +253,23 @@ Future<void> _reviewSdkRead(
     expect(owner.sdkReview!.requestDigest, request.digest);
     expect(owner.sdkReview!.sdk!.root, installed);
     expect(owner.canDiagnose, isTrue, reason: owner.error);
-    final selected = owner.diagnosticRequest!;
-    expect(selected.replacement, replacement);
+  }
+  expect(owner.result, isNull);
+  expect(owner.savedObservation, isNull);
+  if (installed == null) return null;
+  return _analyzeAndSave(t, owner);
+}
+
+Future<String> _analyzeAndSave(
+  WidgetTester t,
+  ImportedLinkedDartDiagnosticsController owner,
+) async {
+  final selected = owner.diagnosticRequest!;
+  expect(selected.replacement, replacement);
+  expect(selected.supportManifest, isNull);
+  final records = owner.store.records;
+  final key = SavedLinkedDartObservationStore.key(owner.compared.root);
+  for (final decision in ['Cancel', 'Allow one isolated analysis']) {
     final analyze = find.text('Review isolated analysis scope');
     await _reveal(t, analyze);
     await t.tap(analyze);
@@ -250,12 +278,265 @@ Future<void> _reviewSdkRead(
       find.text('Run isolated selected-file diagnostics?'),
       findsOneWidget,
     );
-    await t.tap(find.text('Cancel'));
-    await t.pumpAndSettle();
+    expect(
+      find.text('Diagnostic request SHA-256: ${selected.digest}'),
+      findsOneWidget,
+    );
+    expect(find.text(replacement), findsOneWidget);
     expect(owner.diagnosticRequest, same(selected));
+    expect(owner.lastObserved, isNull);
+    expect(owner.result, isNull);
+    expect(records.getString(key), isNull);
+    await t.tap(find.text(decision));
+    await _settleReview(t, () => owner.busy, maxTicks: 11500);
+    expect(owner.savedObservation, isNull);
+    expect(records.getString(key), isNull);
+    if (decision == 'Cancel') {
+      expect(owner.diagnosticRequest, same(selected));
+      expect(owner.canDiagnose, isTrue);
+      expect(owner.result, isNull);
+      expect(owner.lastObserved, isNull);
+    }
   }
-  expect(owner.result, isNull);
-  expect(owner.savedObservation, isNull);
+  expect(owner.resultCurrent, isTrue, reason: owner.error);
+  expect(owner.diagnosticRequest, isNull);
+  expect(owner.canDiagnose, isFalse);
+  expect(owner.cleanupUncertain, isFalse);
+  final result = owner.result!;
+  expect(result.requestDigest, selected.digest);
+  // The isolated file has no Flutter package configuration.
+  expect(result.status, ImportedLinkedDartDiagnosticsStatus.incomplete);
+  expect(result.diagnostics.map((d) => d.code), contains('uri_does_not_exist'));
+  expect(result.authorizesExecution, isFalse);
+  expect(result.verifiesProject, isFalse);
+
+  for (final decision in ['Cancel', 'Save observation locally']) {
+    expect(owner.canPrepareSave, isTrue, reason: owner.saveError);
+    final save = find.text('Review observation save');
+    await _reveal(t, save);
+    await t.tap(save);
+    await _settleReview(t, () => owner.busy);
+    expect(find.text('Save historical observation?'), findsOneWidget);
+    expect(find.text('Observed result: incomplete'), findsOneWidget);
+    expect(
+      find.text('Observation request SHA-256: ${selected.digest}'),
+      findsOneWidget,
+    );
+    expect(find.text(replacement), findsOneWidget);
+    expect(owner.savedObservation, isNull);
+    expect(records.getString(key), isNull);
+    await t.tap(find.text(decision));
+    await _settleReview(t, () => owner.busy);
+    expect(owner.result, same(result));
+    if (decision == 'Cancel') {
+      expect(owner.savedObservation, isNull);
+      expect(records.getString(key), isNull);
+    }
+  }
+  expect(owner.savedObservation, isNotNull, reason: owner.saveError);
+  final saved = owner.savedObservation!;
+  expect(saved.observation.recordJson, result.recordJson);
+  expect(saved.request.replacement, replacement);
+  expect(records.getString(key), saved.recordJson);
+  await _openSavedAdvice(t, owner);
+  expect(records.getString(key), saved.recordJson);
+  return saved.recordJson;
+}
+
+Future<void> _openSavedAdvice(
+  WidgetTester t,
+  ImportedLinkedDartDiagnosticsController owner,
+) async {
+  final saved = owner.savedObservation!;
+  final records = owner.store.records;
+  final answerKey = ImportedAdvisoryStore.key(saved.root);
+  final prior = records.getString(answerKey);
+  final ask = find.text('Ask about saved observation');
+  await _reveal(t, ask);
+  await t.tap(ask);
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 350));
+  expect(find.byType(ImportedAdvisoryScreen), findsOneWidget);
+  final advisory = t
+      .widget<ImportedAdvisoryScreen>(find.byType(ImportedAdvisoryScreen))
+      .controller;
+  await _settleReview(t, () => advisory.busy);
+  expect(advisory.canAsk, isTrue, reason: advisory.error);
+  final context = advisory.context as SavedDiagnosticsAdvisoryContext;
+  expect(context.saved.recordJson, saved.recordJson);
+  expect(context.sourceVerified, isFalse);
+  final digest = find.text('Observation SHA-256: ${context.observationDigest}');
+  await _reveal(t, digest);
+  expect(digest, findsOneWidget);
+  final status = find.text('Observed result: incomplete');
+  await _reveal(t, status);
+  expect(status, findsOneWidget);
+  expect(find.byType(AlertDialog), findsNothing);
+  expect(advisory.draft, isEmpty);
+  expect(advisory.unsaved, isNull);
+  await t.pageBack();
+  await t.pumpAndSettle();
+  expect(advisory.isDisposed, isTrue);
+  expect(records.getString(answerKey), prior);
+}
+
+Future<void> _reviewSavedDraft(
+  ImportedAdvisoryController advisory,
+  String previousPlan,
+) async {
+  final records = advisory.store.records;
+  final key = ImportedPlanStore.key(advisory.inspection.root);
+  final context = advisory.context as SavedDiagnosticsAdvisoryContext;
+  expect(advisory.canReviewDraft, isTrue);
+  final draft = AdvisoryPlanDraftController.fromAdvisory(advisory);
+  try {
+    await draft.prepare();
+    expect(draft.error, isNull);
+    final reviewed = draft.selection!;
+    expect(reviewed.source.digest, context.base.digest);
+    expect(reviewed.previous!.approved, isTrue);
+    expect(reviewed.previousPlanRaw, previousPlan);
+    expect(reviewed.answerRaw, advisory.saved!.encode());
+    expect(reviewed.text, endsWith(advisory.saved!.answer));
+    await draft.save(consent: false);
+    expect(draft.selection, isNull);
+    await draft.save(consent: true);
+    expect(draft.saved, isNull);
+    expect(records.getString(key), previousPlan);
+
+    await draft.prepare();
+    expect(draft.selection?.text, reviewed.text, reason: draft.error);
+    await draft.save(consent: true);
+    expect(draft.error, isNull);
+    expect(draft.saved!.approved, isFalse);
+    expect(draft.saved!.text, reviewed.text);
+    expect(
+      ImportedPlanStore(records).load(advisory.inspection.root)!.text,
+      reviewed.text,
+    );
+  } finally {
+    draft.dispose();
+  }
+}
+
+Future<String> _checkSavedAdvice(
+  ImportedLinkedDartDiagnosticsController reopened,
+  String? previousAnswer, {
+  required bool reviewDraft,
+}) async {
+  final advisory = reopened.advisoryForSavedObservation()!;
+  final records = reopened.store.records;
+  final root = reopened.compared.root;
+  final plan = records.getString(ImportedPlanStore.key(root));
+  final answerKey = ImportedAdvisoryStore.key(root);
+  try {
+    await advisory.load();
+    expect(advisory.canAsk, isTrue, reason: advisory.error);
+    expect(plan, isNotNull);
+    if (previousAnswer != null) {
+      expect(advisory.saved?.encode(), previousAnswer);
+      expect(advisory.diagnosticAnswerMismatch, isFalse);
+      if (reviewDraft) {
+        await _reviewSavedDraft(advisory, plan!);
+      }
+      return previousAnswer;
+    }
+    // This folder already has the earlier title suggestion. Cancelling
+    // diagnostics sharing must keep that answer and the approved plan.
+    final original = records.getString(answerKey);
+    expect(original, isNotNull);
+    expect(advisory.diagnosticAnswerMismatch, isTrue);
+    const question =
+        'In one sentence, explain what this isolated result tells '
+        'us about the Flutter import and whether the project builds.';
+    await advisory.ask(question, confirm: (_) async => false);
+    expect(advisory.error, isNull);
+    expect(records.getString(answerKey), original);
+    expect(records.getString(ImportedPlanStore.key(root)), plan);
+    await checkSourceRequestLiveReadiness(timeout: const Duration(seconds: 3));
+    String? approvedDigest;
+    await advisory.ask(
+      question,
+      confirm: (request) async {
+        if (request.config.model != liveModelId ||
+            request.contextDigest != advisory.context.digest ||
+            request.config.endpoint != Uri.parse('http://127.0.0.1:8765/v1/') ||
+            !request.prompt.contains(
+              'The isolated Dart check was incomplete.',
+            )) {
+          return false;
+        }
+        approvedDigest = request.digest;
+        return true;
+      },
+    );
+    expect(approvedDigest, isNotNull);
+    expect(advisory.error, isNull);
+    final answer = advisory.saved!;
+    expect(answer.requestDigest, approvedDigest);
+    expect(answer.contextDigest, advisory.context.digest);
+    expect(answer.responseModel, liveModelId);
+    expect(answer.answer.trim(), isNotEmpty);
+    expect(records.getString(answerKey), answer.encode());
+    expect(records.getString(ImportedPlanStore.key(root)), plan);
+    expect(reopened.canDiagnose, isFalse);
+    return answer.encode();
+  } finally {
+    advisory.dispose();
+  }
+}
+
+Future<String?> _verifyReopenedHistory(
+  RecordStorage records,
+  String root,
+  String? savedJson, {
+  required bool live,
+  required String? previousAnswer,
+  required bool reviewDraft,
+}) async {
+  expect(
+    records.getString(SavedLinkedDartObservationStore.key(root)),
+    savedJson,
+  );
+  if (savedJson == null) return null;
+  final captured = SavedLinkedDartObservationStore(records).load(root)!;
+  final reopened = ImportedLinkedDartDiagnosticsController(
+    compared: captured.request.comparison,
+    observation: captured.request.sdkReviewRequest.comparisonObservation,
+    store: ImportedLinkedDartDiagnosticsStore(records),
+    host: createImportedLinkedDartDiagnosticsHost(),
+  );
+  try {
+    await reopened.load();
+    expect(reopened.error, isNull);
+    expect(
+      reopened.savedObservation?.recordJson,
+      savedJson,
+      reason: reopened.savedHistoryError,
+    );
+    expect(
+      captured.observation.status,
+      ImportedLinkedDartDiagnosticsStatus.incomplete,
+    );
+    expect(captured.request.replacement, replacement);
+    expect(captured.observation.authorizesExecution, isFalse);
+    expect(captured.observation.verifiesProject, isFalse);
+    expect(reopened.preparedSdkRequest, isNull);
+    expect(reopened.sdkReviewCurrent, isFalse);
+    expect(reopened.canDiagnose, isFalse);
+    expect(reopened.diagnosticRequest, isNull);
+    expect(reopened.result, isNull);
+    expect(reopened.canPrepareSave, isFalse);
+    if (!live) return null;
+    return await _checkSavedAdvice(
+      reopened,
+      previousAnswer,
+      reviewDraft: reviewDraft,
+    );
+  } finally {
+    reopened.dispose();
+    await reopened.cleanupFuture;
+  }
 }
 
 Future<ImportedLinkedCommitEditRecord> _createProposed(
@@ -353,7 +634,9 @@ Future<ImportedLinkedCommitEditRecord> _createProposed(
   return edits;
 }
 
-Future<(ImportedLinkedCommitCopyRecord, ImportedLinkedCommitEditRecord)>
+Future<
+  (ImportedLinkedCommitCopyRecord, ImportedLinkedCommitEditRecord, String?)
+>
 _createCopies(
   WidgetTester t,
   ImportedLinkedCommitCopyController owner,
@@ -449,7 +732,7 @@ _createCopies(
           find.byType(ImportedLinkedDartDiagnosticsScreen),
         )
         .controller;
-    await _reviewSdkRead(t, diagnostics, comparison);
+    final savedJson = await _reviewSdkRead(t, diagnostics, comparison);
     expect(records.getString(copyKey), copies.recordJson);
     expect(
       records.getString(ImportedLinkedCommitEditStore.key(owner.root)),
@@ -457,7 +740,7 @@ _createCopies(
     );
 
     expect(records.getString(key), saved);
-    return (copies, edits);
+    return (copies, edits, savedJson);
   } finally {
     await t.pumpWidget(const SizedBox());
     await t.runAsync(() async {
@@ -598,7 +881,7 @@ void main() {
         source: native,
         live: live,
       );
-      final (copies, edits) = await _createCopies(
+      final (copies, edits, savedJson) = await _createCopies(
         t,
         reviewed.copy,
         dest,
@@ -616,8 +899,21 @@ void main() {
         final edit = edits.lastPrepared!.request;
         final copyKey = ImportedLinkedCommitCopyStore.key(root);
         final editKey = ImportedLinkedCommitEditStore.key(root);
-        Future<void> verify(String id, String status) async {
+        String? savedAdvice;
+        Future<void> verify(
+          String id,
+          String status, {
+          bool reviewDraft = false,
+        }) async {
           final viewer = await reviewed.reopen();
+          savedAdvice = await _verifyReopenedHistory(
+            viewer,
+            root,
+            savedJson,
+            live: live,
+            previousAnswer: savedAdvice,
+            reviewDraft: reviewDraft,
+          );
           final owner = ImportedLinkedCommitEditComparisonController(
             root: root,
             selectedAttemptId: edit.attemptId,
@@ -655,21 +951,35 @@ void main() {
         await verify('4', 'changed');
         expect(await candidate.exists(), isFalse);
         await candidate.writeAsBytes(lastGood);
-        await verify('5', 'matching');
-        expect(
-          await File('${edited.copyPath}/lib/main.dart').readAsString(),
-          replacement,
-        );
-        expect(
-          await File('${copy.copyPath}/lib/main.dart').readAsString(),
-          original,
-        );
-        expect(await File('$root/lib/main.dart').readAsString(), original);
-
-        expect(
-          await File('${edited.copyPath}/test/title_test.dart').readAsBytes(),
-          await File('$root/test/title_test.dart').readAsBytes(),
-        );
+        await verify('5', 'matching', reviewDraft: true);
+        if (live && savedJson != null) {
+          expect(savedAdvice, isNotNull);
+          final viewer = await reviewed.reopen();
+          final draft = ImportedPlanStore(viewer).load(root)!;
+          final answer = ImportedAdvisoryStore(viewer).load(root)!;
+          expect(draft.approved, isFalse);
+          expect(draft.text, endsWith(answer.answer));
+          expect(answer.encode(), savedAdvice);
+          expect(
+            viewer.getString(SavedLinkedDartObservationStore.key(root)),
+            savedJson,
+          );
+          expect(viewer.getString(copyKey), copies.recordJson);
+          expect(viewer.getString(editKey), edits.recordJson);
+        }
+        for (final entry in _baselineFiles.entries) {
+          for (final path in [root, copy.copyPath!, edited.copyPath!]) {
+            final expected =
+                path == edited.copyPath && entry.key == 'lib/main.dart'
+                ? replacement
+                : entry.value;
+            expect(
+              await File('$path/${entry.key}').readAsBytes(),
+              utf8.encode(expected),
+              reason: entry.key,
+            );
+          }
+        }
       });
     },
     skip: !Platform.isMacOS,

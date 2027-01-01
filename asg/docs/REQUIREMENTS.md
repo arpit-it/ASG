@@ -44321,3 +44321,14 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     page. Real changes must still revoke review. From matching copies,
     cancel and retry the SDK read in the UI, then cancel analysis and
     verify both journals, the original and saved results stay intact.
+  - F17-MAC-A1 / #404. [PR #1717](https://github.com/arpit-it/ASG/pull/1717)
+    merged at 5d2dce44. The newest SDK review survives stale controls.
+    A real folder edit during history reload invalidates that selection.
+    See [review, CI and native checks](https://github.com/arpit-it/ASG/issues/404#issuecomment-8278536650).
+  - F17-MAC-A1 / F20 under #404, in progress. Explain incomplete
+    isolated URI findings before saving and sharing them. Keep the
+    saved observation intact, require separate consent and retain the
+    check's scope when advising on a linked Flutter replacement.
+    When reviewing the answer as a draft, distinguish the historical
+    edited file from the latest original. Cancel must preserve the
+    approved Plan. Only a fresh save may create an unapproved draft.

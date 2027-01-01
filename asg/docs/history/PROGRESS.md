@@ -43019,3 +43019,38 @@ remain open. These observations predate the pending Retry change.
   before the fix. Clear the selection during a history-only reload,
   preserving the busy guard for active operations. All 112 affected
   tests, 114 policy cases, analysis and changed-file formatting passed.
+
+## 1 January 2027 — Incomplete isolated imports (#404)
+
+- Review of PR #1717 at e140ececc44a53e2cb6dd8917803439383121bb3
+  against f79041d220de918e501c9e16b48980d9e8ed746b recorded GitHub COMMENTED 6582565653 and a
+  separate local decision. No unresolved threads remained. Run
+  53122231830 passed scope 164499896259, focused tests 164500243726,
+  Flutter 164501242236 and Python 164501242234. Protected merge
+  5d2dce44192757416acde9838f86e4ed220fb57d matched reviewed tree
+  79e968eac927ad779d8c02bf5805ec0868a292b2. Main build 53122749758
+  passed in job 164501501317. The reviewed head passed its live
+  linked SDK consent test and four cold-reopen and input-change cases.
+  On the merge, a temporary Flutter fixture produced incomplete
+  diagnostics and reopened the saved bytes four times without
+  restoring execution authority. [Evidence](https://github.com/arpit-it/ASG/issues/404#issuecomment-8278536650).
+- The diagnostic result, local save dialog, historical view and
+  advisory confirmation explain why a URI may fail in isolation.
+  The request gives the model guidance outside the untrusted data
+  only for an incomplete result. Other statuses retain their prompts.
+- The draft review identifies the earlier edited file and the latest
+  original separately. A widget test uses different snapshots and
+  verifies that cancellation preserves every stored record.
+- In a disposable linked Flutter fixture with the installed Dart SDK,
+  the title test changed from failing to passing. The selected-file
+  check still reported an incomplete Flutter import. A local run on
+  7f8bf61e checked the Qwen3.8-27B-4bit MLX/Metal health, inventory
+  and response identity. Cancelling preserved the earlier reply,
+  and a separate send saved the observation-specific answer. It
+  reopened through peer modification, deletion and restoration.
+  A cancelled draft and stale save left the approved Plan intact.
+  Fresh consent saved an unapproved draft. The original, copies and
+  their journals were preserved. Packaged acceptance remains open.
+- Combined local checks passed all 226 selected Flutter tests and
+  all 114 workflow policy tests. Changed Dart formatting, analysis
+  and the whitespace check passed.

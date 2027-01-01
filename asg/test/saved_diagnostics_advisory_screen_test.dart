@@ -94,6 +94,41 @@ void main() {
       expect(f.records.saves, 0);
     },
   );
+  testWidgets('incomplete URI guidance is visible before advisory consent', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(360, 800);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final f = advisoryFixture(status: 'incomplete');
+    await t.pumpWidget(
+      MaterialApp(home: ImportedAdvisoryScreen(controller: f.controller)),
+    );
+    await t.pumpAndSettle();
+    final warning = find.textContaining(
+      'Check the full project before changing imports.',
+    );
+    expect(warning, findsOneWidget);
+    final scrollable = find.byType(Scrollable).first;
+    final input = find.byType(TextField);
+    await t.scrollUntilVisible(input, 200, scrollable: scrollable);
+    await t.enterText(input, 'Explain the missing import');
+    final review = find.text('Review and send question');
+    await t.scrollUntilVisible(review, 150, scrollable: scrollable);
+    await t.tap(review);
+    await t.pumpAndSettle();
+    expect(
+      find.descendant(of: find.byType(AlertDialog), matching: warning),
+      findsOneWidget,
+    );
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    expect(f.provider.calls, 0);
+    expect(f.records.saves, 0);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('narrow dialog discloses findings before sending', (t) async {
     t.view.physicalSize = const Size(360, 800);
     t.view.devicePixelRatio = 1;
@@ -102,6 +137,10 @@ void main() {
     final f = advisoryFixture();
     await t.pumpWidget(
       MaterialApp(home: ImportedAdvisoryScreen(controller: f.controller)),
+    );
+    expect(
+      find.textContaining('Check the full project before changing imports.'),
+      findsNothing,
     );
     final source = f.context.saved.request.comparison;
     final details = [
