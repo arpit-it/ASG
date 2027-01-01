@@ -15,16 +15,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'imported_index_controller_test.dart' show indexRecords;
 import 'imported_linked_commit_source_controller_test.dart'
-    show SourceHost, closeSource, readyHead;
+    show SourceHost, closeSource, readSource, readyHead;
 import 'public_git_ref_local_source_selection_test.dart' show publicLocalRecord;
 import 'saved_dart_observation_native_test.dart' show nativeRows;
 
 class _HeldTargetStore extends ImportedLinkedCommitSourceStore {
   _HeldTargetStore(super.records);
   Completer<void>? wait;
+  int refreshes = 0;
 
   @override
   Future<void> refreshPublicTarget(String root) async {
+    refreshes++;
     await wait?.future;
     await super.refreshPublicTarget(root);
   }
@@ -32,9 +34,19 @@ class _HeldTargetStore extends ImportedLinkedCommitSourceStore {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  test('explicit public target review recovers after a peer replaces the saved commit', () async {
-    const root = '/project';
-    final key = PublicGitRefSelectionStore.key(root);
+  const root = '/project';
+  final key = PublicGitRefSelectionStore.key(root);
+  final before = publicLocalRecord();
+  Future<
+    (
+      Database,
+      StudioDatabase,
+      StudioDatabase,
+      SourceHost,
+      ImportedLinkedCommitSourceController,
+    )
+  >
+  openPair() async {
     final temp = await Directory.systemTemp.createTemp('asg-linked-target-');
     addTearDown(() => temp.delete(recursive: true));
     final db = await databaseFactoryIo.openDatabase('${temp.path}/records.db');
@@ -47,8 +59,6 @@ void main() {
     for (final row in setup.values.entries) {
       await peer.setString(row.key, row.value);
     }
-    final before = publicLocalRecord();
-    final replacement = publicLocalRecord(commit: 'c' * 40);
     await peer.setString(key, before);
     final reader = await StudioDatabase.migrate(db, prefs);
     final host = SourceHost();
@@ -59,6 +69,115 @@ void main() {
       host: host,
     )..setPaths(['lib/main.dart']);
     addTearDown(() => closeSource(source, head));
+    return (db, peer, reader, host, source);
+  }
+
+  for (final change in ['branch', 'deletion', 'corruption']) {
+    test(
+      'source review requires reselecting a saved target after peer $change',
+      () async {
+        final (db, peer, reader, host, source) = await openPair();
+        source.setCommit('d' * 40);
+        await readSource(source);
+        final prior = source.lastObserved!;
+        final target = (await source.preparePublicTarget())!;
+        await source.acceptPublicTarget(target, confirmed: true);
+        final replacement = publicLocalRecord(branch: 'release/v2');
+        final row = StoreRef<String, String>('records').record(key);
+        switch (change) {
+          case 'branch':
+            await peer.setString(key, replacement);
+          case 'deletion':
+            await row.delete(db);
+          case 'corruption':
+            await row.put(db, 'PRIVATE_INVALID');
+        }
+        final durable = await nativeRows(db);
+        expect(reader.getString(key), before);
+        expect(await source.prepare(), isNull);
+        expect(source.error, contains('Review saved public commit target'));
+        expect(source.error, isNot(contains('PRIVATE_INVALID')));
+        expect(source.confirming, isFalse);
+        expect(source.canReviewPublicTarget, isTrue);
+        expect(source.lastObserved, same(prior));
+        expect(source.observationCurrent, isFalse);
+        expect(source.commit, target.commit);
+        expect(source.paths, ['lib/main.dart']);
+        expect(source.publicTarget, same(target));
+        expect(host.calls, 1);
+        expect(await nativeRows(db), durable);
+
+        if (change != 'branch') await peer.setString(key, replacement);
+        final fresh = (await source.preparePublicTarget())!;
+        expect(fresh.commit, target.commit);
+        expect(fresh.recordJson, replacement);
+        await source.acceptPublicTarget(fresh, confirmed: true);
+        final review = (await source.prepare())!;
+        expect(source.preparedPublicTarget, same(fresh));
+        expect(host.calls, 1);
+        expect(await nativeRows(db), {...durable, key: replacement});
+        await source.inspect(review, confirmed: true);
+        expect(host.calls, 2);
+        expect(source.observationCurrent, isTrue, reason: source.error);
+        expect(source.resultRequest, same(review));
+        expect(await row.get(db), replacement);
+      },
+    );
+  }
+
+  for (final action in ['Stop', 'edit', 'dispose', 'HEAD']) {
+    test(
+      '$action retires the public target check in a source review',
+      () async {
+        final records = await indexRecords();
+        records.values[key] = before;
+        final head = await readyHead(records);
+        final host = SourceHost();
+        final store = _HeldTargetStore(records);
+        final source = ImportedLinkedCommitSourceController(
+          root: root,
+          head: head,
+          store: store,
+          host: host,
+        )..setPaths(['lib/main.dart']);
+        addTearDown(() => closeSource(source, head));
+        final target = (await source.preparePublicTarget())!;
+        await source.acceptPublicTarget(target, confirmed: true);
+        final pause = store.wait = Completer<void>();
+        final pending = source.prepare();
+        expect(store.refreshes, 3);
+        switch (action) {
+          case 'Stop':
+            await source.stopAction!();
+            pause.completeError(StateError('PRIVATE_REFRESH'));
+          case 'edit':
+            source.setCommit('c' * 40);
+          case 'dispose':
+            source.dispose();
+          case 'HEAD':
+            head.setCommonRoot('/other');
+        }
+        if (!pause.isCompleted) pause.complete();
+        expect(await pending, isNull);
+        expect(source.busy, isFalse);
+        expect(source.confirming, isFalse);
+        expect(host.calls, 0);
+        expect(source.error, isNot(contains('PRIVATE_REFRESH')));
+        if (action == 'Stop') expect(source.error, contains('stopped'));
+        if (action == 'edit') {
+          expect(source.commit, 'c' * 40);
+          final manual = (await source.prepare())!;
+          expect(source.preparedPublicTarget, isNull);
+          expect(store.refreshes, 3);
+          await source.inspect(manual, confirmed: false);
+        }
+      },
+    );
+  }
+
+  test('explicit public target review recovers after a peer replaces the saved commit', () async {
+    final (db, peer, reader, host, source) = await openPair();
+    final replacement = publicLocalRecord(commit: 'c' * 40);
 
     final first = (await source.preparePublicTarget())!;
     expect(first.commit, 'b' * 40);
@@ -75,7 +194,10 @@ void main() {
     expect(await nativeRows(db), durable);
 
     // The new target is valid and readable from an independent snapshot.
-    final reopened = await StudioDatabase.migrate(db, prefs);
+    final reopened = await StudioDatabase.migrate(
+      db,
+      await SharedPreferences.getInstance(),
+    );
     final control = PublicGitRefSelectionStore(
       reopened,
       root,

@@ -31487,3 +31487,11 @@ public branch does not establish whether a repository is private.
 Retry needs fresh review. Keep the saved branch until a separate Save.
 Use the real database reopen tests for missing branches, rate limits and
 Stop. Supplied HTTP cannot establish live provider connectivity.
+
+## 1 January 2027 — Recovering a linked public target (#404)
+
+The local source draft stays bound to the exact public bookmark the user
+reviewed. A later branch can point to the same Git commit. Refreshing the
+saved record cannot grant consent for that branch. Offer the saved target
+review again, then require separate approval to read committed source.
+Keep manual commit drafts independent of the public bookmark.

@@ -44463,3 +44463,10 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     requests, rate limits and server errors without displaying response
     details. Keep the draft and saved tip. Require a new confirmation for
     retry and a separate Save. Stop and cleanup failures take precedence.
+  - F17-MAC-A1 / F20-PL1 under #404. [PR #1737](https://github.com/arpit-it/ASG/pull/1737)
+    merged at 4921257c5e0aa7cc2f4d69ad4d7e1face0ffa655. Before offering a linked
+    source read, recheck the exact saved public target after a peer
+    change, deletion or corruption. Explain how to review the new target.
+    Preserve the user's draft, paths and prior evidence. A replacement
+    branch at the same commit still needs its own review and a separate
+    source approval. Reject late results after Stop or input changes.

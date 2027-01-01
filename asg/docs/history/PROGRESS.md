@@ -43468,3 +43468,23 @@ database opens with controlled HTTP verified that a mismatched reply
 retains the old tip and a new Save invalidates the old linked target.
 On signed main 117 public branch cases and two connector response
 replays passed. Direct in-app network validation remains open.
+
+## 1 January 2027 — Public branch lookup recovery (#404)
+
+[Verification](https://github.com/arpit-it/ASG/issues/404#issuecomment-8286364633) covers the failure and retry paths.
+The reviewer accepted the exact head locally. GitHub recorded a comment.
+All required checks passed and signed main matched the tested tree
+f1adcd2ca03789aca7beacfa2a3e7fddaf4511de. Job IDs cover scope, selected
+regressions, Flutter and Python in that order.
+
+| PR | Tested head | Fresh review | Passing CI jobs | Merge | Main build |
+| --- | --- | --- | --- | --- | --- |
+| [#1737](https://github.com/arpit-it/ASG/pull/1737) | 3610dabd34d860b465c249f02182b6a995dd9c50 | [COMMENTED](https://github.com/arpit-it/ASG/pull/1737#pullrequestreview-6584821078) | [164649972676, 164650412879, 164651432217, 164651432270](https://github.com/arpit-it/ASG/actions/runs/53170084809) | 4921257c5e0aa7cc2f4d69ad4d7e1face0ffa655 | [164651796024](https://github.com/arpit-it/ASG/actions/runs/53170659379/job/164651796024) |
+
+Seven failures reproduced before the fix. Analysis, formatting, 157
+related Flutter tests and 114 policy checks passed. The published head
+passed 42 focused cases and two isolated Flutter workflows. After a
+database reopen, a controlled 404 or 429 needed a fresh review and
+separate Save. Local source review, copy, edit, comparison, recovery
+and installed SDK checks preserved clean and modified linked checkouts.
+Provider and model responses were supplied for these two workflows.

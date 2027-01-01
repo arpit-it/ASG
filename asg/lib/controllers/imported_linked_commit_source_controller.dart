@@ -416,6 +416,7 @@ class ImportedLinkedCommitSourceController extends BaseController {
     if (!canPrepare) return null;
     final headRequest = head.resultRequest;
     final headObservation = head.observation;
+    final target = _publicTarget;
     final generation = ++_generation;
     _selected = null;
     _busy = true;
@@ -430,6 +431,23 @@ class ImportedLinkedCommitSourceController extends BaseController {
       final pending = store.refresh(root);
       if (pending != null) {
         await pending;
+        _alive(generation);
+      }
+      if (target != null) {
+        // Refresh the record, never the user's selection. Another branch may
+        // name the same commit and still need its own review.
+        try {
+          await store.refreshPublicTarget(root);
+          _alive(generation);
+          store.requirePublicTarget(root, target);
+        } catch (_) {
+          _alive(generation);
+          _error =
+              'The saved public branch changed or is unavailable. '
+              'Choose “Review saved public commit target” before reviewing the source again. '
+              'Your draft and previous readings are retained.';
+          return null;
+        }
         _alive(generation);
       }
       if (!head.observationCurrent ||
@@ -447,7 +465,7 @@ class ImportedLinkedCommitSourceController extends BaseController {
         commit: _commit,
         paths: _paths,
         readId: _readId(),
-        publicTarget: _publicTarget,
+        publicTarget: target,
       );
       _selected = selected;
       await store.verify(selected, () => _alive(generation));
@@ -455,7 +473,9 @@ class ImportedLinkedCommitSourceController extends BaseController {
       _confirmation = selected.request;
       return _confirmation;
     } catch (_) {
-      if (!isDisposed) _error = 'Source inputs cannot be reviewed. Check linked HEAD evidence, saved history, selected paths and Runtime setup.';
+      if (!isDisposed && generation == _generation) {
+        _error = _stopped ? 'Source review stopped. No files were read.' : 'Source inputs cannot be reviewed. Check linked HEAD evidence, saved history, selected paths and Runtime setup.';
+      }
       return null;
     } finally {
       _busy = false;
