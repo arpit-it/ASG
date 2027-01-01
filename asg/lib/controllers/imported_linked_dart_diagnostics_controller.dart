@@ -250,6 +250,33 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
     }
   }
 
+  // A save can conflict with either the history slot or the source inputs.
+  // Recheck only the comparison, leaving valid results available for a retry.
+  Future<void> _handleSaveFailure(int epoch, String message) async {
+    if (isDisposed || epoch != _saveEpoch) return;
+    final selection = _selected;
+    if (selection == null) return;
+    // Withdrawal revokes the write, but only Stop or disposal cancels
+    // this read. Never overwrite a withdrawal message with its result.
+    bool cancelled() => isDisposed || (_stopped && epoch != _saveEpoch);
+
+    try {
+      final lease = store.acquire();
+      _lease = lease;
+      await store.verify(selection, () {
+        if (cancelled()) throw StateError('Save verification stopped.');
+      }, lease: lease);
+      if (!isDisposed && epoch == _saveEpoch) _saveError = message;
+    } catch (_) {
+      if (cancelled()) return;
+      if (epoch == _saveEpoch) {
+        _saveError = 'Comparison inputs could not be verified. Reload current comparison before trying to save again.';
+      }
+      _selected = null;
+      _clearCurrent();
+    }
+  }
+
   Future<SavedLinkedDartObservationSelection?> prepareObservationSave() async {
     if (!canPrepareSave) return null;
     if (_saveReview != null) return _saveReview;
@@ -274,9 +301,10 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
       _saveReview = selected;
       return selected;
     } catch (_) {
-      if (!isDisposed && epoch == _saveEpoch) {
-        _saveError = 'Save review could not be prepared. Reload saved history and recompare current copies.';
-      }
+      await _handleSaveFailure(
+        epoch,
+        'Save review could not be prepared. Reload saved history and recompare current copies.',
+      );
       return null;
     } finally {
       _busy = false;
@@ -330,9 +358,10 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
       _revokeSaveReview();
       return true;
     } catch (_) {
-      if (!isDisposed && epoch == _saveEpoch) {
-        _saveError = 'Save could not be confirmed. Reload saved history to inspect the retained observation before trying again.';
-      }
+      await _handleSaveFailure(
+        epoch,
+        'Save could not be confirmed. Reload saved history to inspect the retained observation before trying again.',
+      );
       return false;
     } finally {
       _saving = false;

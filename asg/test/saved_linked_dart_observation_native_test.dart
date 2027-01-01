@@ -16,95 +16,165 @@ import 'package:asg/services/imported_linked_commit_edit_store.dart';
 
 import 'imported_linked_commit_edit_comparison_store_test.dart' show ready;
 import 'imported_linked_dart_diagnostics_controller_test.dart'
-    show Host, close, reviewed, sdkReady;
+    show Host, analyzed, close, reviewed, sdkReady;
 import 'saved_linked_dart_observation_store_test.dart' show linkedSavedFixture;
 import 'saved_dart_observation_native_test.dart' show nativeRows;
 
-void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-  for (final original in [true, false]) {
-    final receipt = original ? 'original' : 'proposed';
-    for (final (corrupt, timing) in [
-      (true, 'on reload'),
-      (false, 'on reload'),
-      (false, 'before SDK review'),
-      (true, 'during SDK review'),
-    ]) {
-      final failure = corrupt ? 'corrupt' : 'missing';
-      test(
-        'diagnostics recovers a $failure $receipt receipt $timing after peer repair',
-        () async {
-          final dir = await Directory.systemTemp.createTemp(
-            'asg-linked-receipt-',
-          );
-          addTearDown(() => dir.delete(recursive: true));
-          SharedPreferences.setMockInitialValues({});
-          final prefs = await SharedPreferences.getInstance();
-          final db = await databaseFactoryIo.openDatabase(
-            '${dir.path}/records.db',
-          );
-          addTearDown(db.close);
-          final peer = await StudioDatabase.migrate(db, prefs);
-          final saved = linkedSavedFixture(status: 'incomplete');
-          for (final entry in ready().values.entries) {
-            await peer.setString(entry.key, entry.value);
-          }
-          await peer.setString(
-            SavedLinkedDartObservationStore.key(saved.root),
-            saved.recordJson,
-          );
-          final before = await nativeRows(db);
-          final viewer = await StudioDatabase.migrate(db, prefs);
-          final host = Host();
-          final owner = ImportedLinkedDartDiagnosticsController(
-            compared: saved.request.comparison,
-            observation: saved.request.sdkReviewRequest.comparisonObservation,
-            store: ImportedLinkedDartDiagnosticsStore(
-              viewer,
-              selectionRunner: (job) async =>
-                  runLinkedComparisonSelectionJob(job),
-            ),
-            host: host,
-          );
-          addTearDown(() => close(owner));
+enum _SaveStep { reload, prepare, confirm, withdraw }
+
+void _receiptRecoveryTests(bool original) {
+  final saved = linkedSavedFixture(status: 'incomplete');
+  final key = original
+      ? ImportedLinkedCommitCopyStore.key(saved.root)
+      : ImportedLinkedCommitEditStore.key(saved.root);
+  final row = StoreRef<String, String>('records').record(key);
+  const sdk = '/installed/dart-sdk';
+  late Database db;
+  late StudioDatabase peer, viewer;
+  late Map<String, String> before;
+  late Host host;
+  late ImportedLinkedDartDiagnosticsController owner;
+  void Function()? onSelection;
+
+  setUp(() async {
+    final dir = await Directory.systemTemp.createTemp('asg-linked-receipt-');
+    addTearDown(() => dir.delete(recursive: true));
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    db = await databaseFactoryIo.openDatabase('${dir.path}/records.db');
+    addTearDown(db.close);
+    peer = await StudioDatabase.migrate(db, prefs);
+
+    for (final entry in ready().values.entries) {
+      await peer.setString(entry.key, entry.value);
+    }
+    await peer.setString(
+      SavedLinkedDartObservationStore.key(saved.root),
+      saved.recordJson,
+    );
+    before = await nativeRows(db);
+    viewer = await StudioDatabase.migrate(db, prefs);
+    host = Host();
+    onSelection = null;
+    owner = ImportedLinkedDartDiagnosticsController(
+      compared: saved.request.comparison,
+      observation: saved.request.sdkReviewRequest.comparisonObservation,
+      store: ImportedLinkedDartDiagnosticsStore(
+        viewer,
+        selectionRunner: (job) async {
+          onSelection?.call();
+          return runLinkedComparisonSelectionJob(job);
+        },
+      ),
+      host: host,
+    );
+    addTearDown(() => close(owner));
+  });
+
+  Future<void> damageReceipt(bool corrupt) async {
+    if (corrupt) {
+      await row.put(db, '{');
+    } else {
+      await row.delete(db);
+    }
+  }
+
+  Future<void> restoreAndReload() async {
+    await peer.setString(key, before[key]!);
+    await owner.load();
+    expect(owner.canPrepareSdkReview, isTrue, reason: owner.error);
+    expect(owner.canReviewSdk, isFalse);
+    expect(owner.canDiagnose, isFalse);
+    expect(owner.savedObservation!.recordJson, saved.recordJson);
+  }
+
+  for (final (corrupt, timing) in [
+    (true, 'on reload'),
+    (false, 'on reload'),
+    (false, 'before SDK review'),
+    (true, 'during SDK review'),
+  ]) {
+    final failure = corrupt ? 'corrupt' : 'missing';
+    test(
+      'diagnostics recovers a $failure receipt $timing after peer repair',
+      () async {
+        await owner.load();
+        final old = (await owner.prepareSdkReview(sdk))!;
+        final during = timing == 'during SDK review';
+        if (during) {
+          host.review = (request) async {
+            await damageReceipt(corrupt);
+            return reviewed(request);
+          };
+        } else {
+          await damageReceipt(corrupt);
+        }
+        if (timing == 'on reload') {
+          // The comparison page shares this cache and observes the damaged row.
+          await viewer.refreshEditComparison(saved.root, linked: true);
           await owner.load();
-          const sdk = '/installed/dart-sdk';
+        } else {
+          // Only the transaction sees the peer change. The cache looks valid.
+          await owner.reviewSdk(old);
+          host.review = null;
+        }
+        final calls = during ? 1 : 0;
+        expect(host.reviews, calls);
+        expect(owner.error, isNotNull);
+        expect(owner.lastSdkReview, isNull);
+        expect(owner.diagnosticRequest, isNull);
+        expect(owner.stale, isTrue);
+        expect(owner.canPrepareSdkReview, isFalse);
+        expect(owner.preparedSdkRequest, isNull);
+        expect(owner.savedObservation!.recordJson, saved.recordJson);
+        expect(await row.get(db), corrupt ? '{' : null);
+
+        await restoreAndReload();
+        final fresh = (await owner.prepareSdkReview(sdk))!;
+        expect(fresh.reviewId, isNot(old.reviewId));
+        await owner.reviewSdk(old);
+        expect(host.reviews, calls);
+        expect(owner.sdkReviewCurrent, isFalse);
+        await owner.reviewSdk(fresh);
+        expect(owner.sdkReviewCurrent, isTrue, reason: owner.error);
+        expect(host.reviews, calls + 1);
+        expect(host.analyses, 0);
+        expect(await nativeRows(db), before);
+      },
+    );
+  }
+
+  for (final corrupt in [false, true]) {
+    final failure = corrupt ? 'corrupt' : 'missing';
+    for (final during in [false, true]) {
+      final timing = during ? 'during' : 'before';
+      test(
+        '$failure receipt $timing analysis rejects the stale result',
+        () async {
+          await owner.load();
           final old = (await owner.prepareSdkReview(sdk))!;
-
-          final key = original
-              ? ImportedLinkedCommitCopyStore.key(saved.root)
-              : ImportedLinkedCommitEditStore.key(saved.root);
-          final row = StoreRef<String, String>('records').record(key);
-          Future<void> damageReceipt() async {
-            if (corrupt) {
-              await row.put(db, '{');
-            } else {
-              await row.delete(db);
-            }
-          }
-
-          final during = timing == 'during SDK review';
+          await owner.reviewSdk(old);
+          final previous = owner.lastSdkReview!;
+          final request = owner.diagnosticRequest!;
           if (during) {
-            host.review = (request) async {
-              await damageReceipt();
-              return reviewed(request);
+            host.analysis = (request) async {
+              await damageReceipt(corrupt);
+              return analyzed(request);
             };
           } else {
-            await damageReceipt();
+            await damageReceipt(corrupt);
           }
-          if (timing == 'on reload') {
-            // The comparison page shares this cache and observes the damaged row.
-            await viewer.refreshEditComparison(saved.root, linked: true);
-            await owner.load();
-          } else {
-            // Only the transaction sees the peer change. The cache looks valid.
-            await owner.reviewSdk(old);
-            host.review = null;
-          }
+          await owner.diagnose(request);
+          host.analysis = null;
           final calls = during ? 1 : 0;
-          expect(host.reviews, calls);
+          expect(host.analyses, calls);
+          expect(host.reviews, 1);
           expect(owner.error, isNotNull);
-          expect(owner.lastSdkReview, isNull);
+          expect(owner.lastSdkReview, same(previous));
+          expect(owner.sdkReviewCurrent, isFalse);
+          expect(owner.resultCurrent, isFalse);
+          expect(owner.lastObserved, isNull);
+          expect(owner.canPrepareSave, isFalse);
           expect(owner.diagnosticRequest, isNull);
           expect(owner.stale, isTrue);
           expect(owner.canPrepareSdkReview, isFalse);
@@ -112,26 +182,113 @@ void main() {
           expect(owner.savedObservation!.recordJson, saved.recordJson);
           expect(await row.get(db), corrupt ? '{' : null);
 
-          await peer.setString(key, before[key]!);
-          await owner.load();
-          expect(owner.canPrepareSdkReview, isTrue, reason: owner.error);
-          expect(owner.canReviewSdk, isFalse);
-          expect(owner.canDiagnose, isFalse);
-          expect(owner.savedObservation!.recordJson, saved.recordJson);
+          await restoreAndReload();
           final fresh = (await owner.prepareSdkReview(sdk))!;
           expect(fresh.reviewId, isNot(old.reviewId));
           await owner.reviewSdk(old);
-          expect(host.reviews, calls);
+          expect(host.reviews, 1);
           expect(owner.sdkReviewCurrent, isFalse);
           await owner.reviewSdk(fresh);
           expect(owner.sdkReviewCurrent, isTrue, reason: owner.error);
-          expect(host.reviews, calls + 1);
-          expect(host.analyses, 0);
+          expect(host.reviews, 2);
+          expect(owner.diagnosticRequest!.runId, isNot(request.runId));
+          await owner.diagnose(request);
+          expect(host.analyses, calls);
+          expect(owner.canDiagnose, isTrue);
+          await owner.diagnose(owner.diagnosticRequest!);
+          expect(host.analyses, calls + 1);
+          expect(owner.resultCurrent, isTrue, reason: owner.error);
           expect(await nativeRows(db), before);
         },
       );
     }
   }
+
+  for (final (corrupt, step) in [
+    (false, _SaveStep.reload),
+    (true, _SaveStep.reload),
+    (false, _SaveStep.prepare),
+    (true, _SaveStep.confirm),
+    (false, _SaveStep.withdraw),
+  ]) {
+    final failure = corrupt ? 'corrupt' : 'missing';
+    test(
+      '$failure receipt at save ${step.name} requires fresh consent for retained history',
+      () async {
+        await sdkReady(owner);
+        await owner.diagnose(owner.diagnosticRequest!);
+        expect(owner.resultCurrent, isTrue);
+        final previous = owner.result!;
+        final oldSave = step == _SaveStep.prepare
+            ? null
+            : (await owner.prepareObservationSave())!;
+        await damageReceipt(corrupt);
+        final changed = await nativeRows(db);
+        switch (step) {
+          case _SaveStep.reload:
+            await owner.load();
+          case _SaveStep.prepare:
+            expect(await owner.prepareObservationSave(), isNull);
+            expect(owner.saveError, isNotNull);
+          case _SaveStep.withdraw:
+            // Withdraw after the write failed, during read-only verification.
+            onSelection = owner.withdrawObservationSave;
+            expect(
+              await owner.saveObservation(oldSave!, consent: true),
+              isFalse,
+            );
+            onSelection = null;
+            expect(owner.saveError, contains('withdrawn'));
+          case _SaveStep.confirm:
+            expect(
+              await owner.saveObservation(oldSave!, consent: true),
+              isFalse,
+            );
+            expect(owner.saveError, isNotNull);
+        }
+        expect(await nativeRows(db), changed);
+        expect(owner.stale, isTrue);
+        expect(owner.canPrepareSdkReview, isFalse);
+        expect(owner.canPrepareSave, isFalse);
+        expect(owner.resultCurrent, isFalse);
+        expect(owner.sdkReviewCurrent, isFalse);
+        expect(owner.result, same(previous));
+        expect(owner.savedObservation!.recordJson, saved.recordJson);
+        await restoreAndReload();
+        expect(owner.canPrepareSave, isTrue);
+        expect(owner.resultCurrent, isFalse);
+        final freshSave = (await owner.prepareObservationSave())!;
+        if (oldSave != null) {
+          expect(freshSave, isNot(same(oldSave)));
+          expect(freshSave.record.recordJson, oldSave.record.recordJson);
+          expect(await owner.saveObservation(oldSave, consent: true), isFalse);
+        }
+        expect(await nativeRows(db), before);
+        expect(
+          await owner.saveObservation(freshSave, consent: true),
+          isTrue,
+          reason: owner.saveError,
+        );
+        expect(await owner.saveObservation(freshSave, consent: true), isFalse);
+        expect(await nativeRows(db), {
+          ...before,
+          SavedLinkedDartObservationStore.key(saved.root):
+              freshSave.record.recordJson,
+        });
+        expect(owner.canPrepareSave, isFalse);
+        expect(owner.canDiagnose, isFalse);
+        expect(owner.resultCurrent, isFalse);
+        expect(host.analyses, 1);
+        expect(host.reviews, 1);
+      },
+    );
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  group('original copy', () => _receiptRecoveryTests(true));
+  group('proposed copy', () => _receiptRecoveryTests(false));
 
   for (final corrupt in [false, true]) {
     test(
@@ -196,6 +353,10 @@ void main() {
         expect(records.getString(slot), prior.recordJson);
         expect(await controller.saveObservation(review, consent: true), false);
         expect(controller.saveError, isNotNull);
+        // The slot changed but the comparison and the current SDK read did not.
+        expect(controller.resultCurrent, isTrue);
+        expect(controller.sdkReviewCurrent, isTrue);
+        expect(controller.stale, isFalse);
         expect(await nativeRows(db), afterPeer);
 
         await controller.reloadSavedObservation();

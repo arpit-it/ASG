@@ -43153,3 +43153,27 @@ remain open. These observations predate the pending Retry change.
   passed, then passed again after external edit, deletion, repair
   and reopen. The recovered test staged the three verified fixture
   files in a fresh directory with no earlier build output.
+
+## 1 January 2027 — Linked diagnostic analysis and save recovery (#404)
+
+The local reviewer accepted the exact revision below. GitHub recorded
+a comment. The protected merge matched tree bb61ea1803e51fd9021ba726adea363de1ff2b34.
+The jobs are scope, focused regressions, Flutter and Python in that order.
+
+| PR | Tested head | Fresh review | Passing CI jobs | Merge | Main builds |
+| --- | --- | --- | --- | --- | --- |
+| [#1722](https://github.com/arpit-it/ASG/pull/1722) | baf2d368eaee58bfae5f9806a495cc9ae0fca356 | [COMMENTED](https://github.com/arpit-it/ASG/pull/1722#pullrequestreview-6583309987) | [164550178322, 164550470343, 164552566066, 164552566023](https://github.com/arpit-it/ASG/actions/runs/53138331096) | 2d430501a0de5f4d066d5ae8065546e2a06f6cd8 | [164552893540](https://github.com/arpit-it/ASG/actions/runs/53139213400/job/164552893540) |
+
+[Evidence](https://github.com/arpit-it/ASG/issues/404#issuecomment-8281161370) covers
+the recovered Flutter title in a new scratch directory, three live
+workflow and repair cases and seven live storage reopens. Fourteen
+additional checks used a recording host or simulated peer views on
+merged main. Packaged acceptance remains open.
+
+The next native checks exposed four cases where a rejected save
+left the result marked current after another window changed a
+receipt. Two more cases covered withdrawal while checking the
+failed write. The controller now preserves valid results on a
+history-only conflict and retires a result when the source can
+no longer be verified. All six reproductions passed in the 189
+affected tests. Analysis, formatting and 114 policy tests passed.

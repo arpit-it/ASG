@@ -538,6 +538,80 @@ void main() {
     },
   );
 
+  for (final action in ['retry', 'withdraw', 'Stop', 'dispose']) {
+    test(
+      '$action during failed save input verification preserves ownership',
+      () async {
+        final records = SavingRecords()..values.addAll(ready().values);
+        final fixture = Fixture(), host = Host();
+        final entered = Completer<void>(), resume = Completer<void>();
+        var checking = false;
+        final store = storeFor(
+          records,
+          runner: (job) async {
+            if (checking) {
+              entered.complete();
+              await resume.future;
+            }
+            return runLinkedComparisonSelectionJob(job);
+          },
+        );
+        final owner = ImportedLinkedDartDiagnosticsController(
+          compared: fixture.compared,
+          observation: fixture.observed,
+          store: store,
+          host: host,
+        );
+        await sdkReady(owner);
+        await owner.diagnose(owner.diagnosticRequest!);
+        final result = owner.result!;
+        final selection = (await owner.prepareObservationSave())!;
+        records.beforeUpdate = () async {
+          checking = true;
+          throw StateError('Transient write failure');
+        };
+        final pending = owner.saveObservation(selection, consent: true);
+        await entered.future;
+        expect(store.readBusy, isTrue);
+        expect(owner.busy, isTrue);
+        expect(await owner.saveObservation(selection, consent: true), isFalse);
+        if (action == 'withdraw') owner.withdrawObservationSave();
+        if (action == 'Stop') await owner.stop();
+        if (action == 'dispose') {
+          owner.dispose();
+          await owner.cleanupFuture;
+        }
+        expect(store.readBusy, isTrue);
+        checking = false;
+        resume.complete();
+        expect(await pending, isFalse);
+        expect(store.readBusy, isFalse);
+        expect(records.saves, 0);
+        expect(owner.result, same(result));
+        expect((host.reviews, host.analyses), (1, 1));
+        records.beforeUpdate = null;
+        if (action == 'retry') {
+          expect(owner.resultCurrent, isTrue);
+          expect(owner.saveError, contains('Save could not be confirmed'));
+          expect(await owner.saveObservation(selection, consent: true), isTrue);
+          expect(records.saves, 1);
+        } else {
+          if (action == 'withdraw') {
+            expect(owner.saveError, contains('withdrawn'));
+            expect(owner.resultCurrent, isTrue);
+          }
+          if (action == 'Stop') expect(owner.resultCurrent, isFalse);
+          expect(
+            await owner.saveObservation(selection, consent: true),
+            isFalse,
+          );
+          expect(records.saves, 0);
+        }
+        if (action != 'dispose') await close(owner);
+      },
+    );
+  }
+
   for (final afterCommit in [false, true]) {
     test(
       'dispose during linked save releases idle cleanup lease afterCommit=$afterCommit',
