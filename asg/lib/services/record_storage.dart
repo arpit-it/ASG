@@ -85,6 +85,29 @@ abstract interface class LinkedCommitSourceHistoryStorage
   });
 }
 
+/// A session may observe that a saved original changed and was later restored.
+/// Its earlier reviews must stay retired even if all bytes match again.
+abstract interface class LinkedOriginalReviewStorage implements RecordStorage {
+  LinkedOriginalReview watchLinkedOriginal(String root);
+}
+
+/// An in-memory check in addition to the existing durable input checks.
+/// Adapters without a shared refreshable cache retain their byte checks.
+final class LinkedOriginalReview {
+  const LinkedOriginalReview(this._current);
+  final bool Function() _current;
+
+  static LinkedOriginalReview? capture(RecordStorage records, String root) =>
+      records is LinkedOriginalReviewStorage
+      ? records.watchLinkedOriginal(root)
+      : null;
+
+  bool get current => _current();
+  void requireCurrent() {
+    if (!current) throw StateError('Linked original changed. Reload review.');
+  }
+}
+
 /// Re-read only the saved linked comparison for this workspace.
 abstract interface class LinkedComparisonStorage implements RecordStorage {
   Future<void> refreshLinkedComparison(String key);

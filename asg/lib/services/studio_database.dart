@@ -112,6 +112,7 @@ class StudioDatabase
         AdvisoryHistoryStorage,
         ImportedPlanHistoryStorage,
         LinkedCommitSourceHistoryStorage,
+        LinkedOriginalReviewStorage,
         JointProposalHistoryStorage,
         LinkedComparisonStorage,
         LinkedCopyStorage,
@@ -124,6 +125,8 @@ class StudioDatabase
   final Database database;
   final Map<String, String> _values;
   final Map<String, FormatException> _recordErrors;
+  // At most one marker per reviewed original still present in this session.
+  final _linkedOriginals = <String, Object>{};
   static final _records = StoreRef<String, String>('records');
   static final _metadata = StoreRef<String, int>('metadata');
   static Future<StudioDatabase>? _opening;
@@ -723,6 +726,14 @@ class StudioDatabase
   }
 
   @override
+  LinkedOriginalReview watchLinkedOriginal(String root) {
+    final key = ImportedLinkedCommitSourceStore.key(root);
+    if (getString(key) == null) throw StateError('Missing linked original.');
+    final marker = _linkedOriginals.putIfAbsent(key, Object.new);
+    return LinkedOriginalReview(() => identical(_linkedOriginals[key], marker));
+  }
+
+  @override
   Future<void> refreshLinkedCommitSource(
     String root, {
     required bool includePlan,
@@ -851,6 +862,10 @@ class StudioDatabase
   }
 
   void _publishHistory(String key, String? value, {required bool invalid}) {
+    if (_linkedOriginals.containsKey(key) &&
+        (invalid || _values[key] != value)) {
+      _linkedOriginals.remove(key);
+    }
     if (invalid || value == null) {
       _values.remove(key);
     } else {
@@ -885,10 +900,9 @@ class StudioDatabase
         await _records.record(entry.key).put(txn, entry.value);
       }
     });
-    _values.addAll(updates);
-    for (final key in updates.keys) {
-      _recordErrors.remove(key);
-    }
+    updates.forEach(
+      (key, value) => _publishHistory(key, value, invalid: false),
+    );
   }
 
   @override
@@ -906,8 +920,7 @@ class StudioDatabase
   Future<bool> setString(String key, String value) async {
     await _validateForPersistence(key, value);
     await database.transaction((txn) => _records.record(key).put(txn, value));
-    _values[key] = value;
-    _recordErrors.remove(key);
+    _publishHistory(key, value, invalid: false);
     return true;
   }
 }
