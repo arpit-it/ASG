@@ -16,10 +16,16 @@ final class _FolderSnapshot implements RecordStorage {
 }
 
 final class PublicGitRefSaveSnapshot {
-  PublicGitRefSaveSnapshot._(this.owner, this.prior, this.folders);
+  PublicGitRefSaveSnapshot._(
+    this.owner,
+    this.prior,
+    this.folders,
+    this.previous,
+  );
   final PublicGitRefSelectionStore owner;
   final String? prior, folders;
-  bool _committed = false;
+  final PublicGitRefSelection? previous;
+  bool _retired = false;
 }
 
 class PublicGitRefSelectionStore {
@@ -34,6 +40,15 @@ class PublicGitRefSelectionStore {
   static const prefix = 'studio.publicGitRef.v1.';
   static String key(String root) =>
       '$prefix${InspectedFolderStore.workspaceId(root)}';
+  bool get canRefresh => records is PublicBranchHistoryStorage;
+
+  Future<void> refresh() async {
+    final storage = records;
+    if (storage is PublicBranchHistoryStorage) {
+      await storage.refreshPublicBranch(root);
+    }
+  }
+
   PublicGitRefSelection? load() => _decode(records.getString(key(root)));
   PublicGitRefSelection? _decode(String? raw) {
     if (raw == null) return null;
@@ -71,24 +86,33 @@ class PublicGitRefSelectionStore {
   PublicGitRefSaveSnapshot capture() {
     final prior = records.getString(key(root)),
         folders = records.getString(InspectedFolderStore.key);
-    _decode(prior);
+    final previous = _decode(prior);
     if (!InspectedFolderStore(_FolderSnapshot(folders)).load().contains(root)) {
       throw StateError(
         'Save this workspace reference before reviewing a public branch.',
       );
     }
-    return PublicGitRefSaveSnapshot._(this, prior, folders);
+    return PublicGitRefSaveSnapshot._(this, prior, folders, previous);
   }
 
   void verify(PublicGitRefSaveSnapshot snapshot) {
-    if (snapshot._committed ||
-        !identical(snapshot.owner, this) ||
-        records.getString(key(root)) != snapshot.prior ||
-        records.getString(InspectedFolderStore.key) != snapshot.folders ||
-        !InspectedFolderStore(_FolderSnapshot(snapshot.folders))
-            .load()
-            .contains(root)) {
-      throw StateError('Saved workspace changed. Reopen public branch review.');
+    if (snapshot._retired || !identical(snapshot.owner, this)) {
+      throw StateError('Public branch review is no longer active.');
+    }
+    // Even a subsequent successful refresh must not undo an observed conflict.
+    try {
+      if (records.getString(key(root)) != snapshot.prior ||
+          records.getString(InspectedFolderStore.key) != snapshot.folders ||
+          !InspectedFolderStore(_FolderSnapshot(snapshot.folders))
+              .load()
+              .contains(root)) {
+        throw StateError(
+          'Saved workspace changed. Reopen public branch review.',
+        );
+      }
+    } catch (_) {
+      snapshot._retired = true;
+      rethrow;
     }
   }
 
@@ -123,16 +147,21 @@ class PublicGitRefSelectionStore {
       selectedAt: _now(),
     );
     final encoded = result.encode();
-    await storage.commitRecords(
-      expected: {
-        key(root): snapshot.prior,
-        InspectedFolderStore.key: snapshot.folders,
-      },
-      updates: {key(root): encoded},
-      authorize: check,
-    );
+    try {
+      await storage.commitRecords(
+        expected: {
+          key(root): snapshot.prior,
+          InspectedFolderStore.key: snapshot.folders,
+        },
+        updates: {key(root): encoded},
+        authorize: check,
+      );
+    } on RecordConflict {
+      snapshot._retired = true;
+      rethrow;
+    }
     // Restoring the prior bytes after commit cannot renew this review.
-    snapshot._committed = true;
+    snapshot._retired = true;
     authorize();
     if (records.getString(key(root)) != encoded ||
         records.getString(InspectedFolderStore.key) != snapshot.folders ||

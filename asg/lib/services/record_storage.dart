@@ -26,6 +26,17 @@ abstract interface class JointReviewStorage implements RecordStorage {
   Future<void> refreshJointReview(String root, {required bool includeEdit});
 }
 
+/// The durable input changed before a conditional write could be admitted.
+/// Restoring earlier bytes must not turn a rejected review into a retry.
+final class RecordConflict extends StateError {
+  RecordConflict()
+    : super('Saved project changed before promotion. Reopen review.');
+}
+
+abstract interface class PublicBranchHistoryStorage implements RecordStorage {
+  Future<void> refreshPublicBranch(String root);
+}
+
 /// Atomic conditional publication, including a durable previous-working pointer.
 abstract interface class ConditionalRecordStorage implements RecordStorage {
   Future<void> commitRecords({

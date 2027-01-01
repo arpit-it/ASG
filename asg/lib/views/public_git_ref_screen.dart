@@ -139,6 +139,12 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
     };
   }
 
+  VoidCallback? get _reloadAction {
+    final current = controller;
+    final reload = current.reloadAction;
+    return reload == null ? null : _onCurrentPage(current, reload);
+  }
+
   VoidCallback? get _stopAction {
     final current = controller;
     final stop = current.stopAction;
@@ -168,31 +174,39 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
         identical(controller, current) &&
         gitReviewRouteIsCurrent(page);
     final save = current.saveAction(stillCurrent: active);
-    return () async {
-      if (!active()) return;
-      // Parent ownership and enclosing routes can change without a local
-      // navigation event. Observe existing frames only until storage settles.
-      // Once withdrawn, this consent cannot be restored by returning.
-      var pending = true;
-      void checkVisibility(Duration _) {
-        if (!pending || !mounted || generation != _actionGeneration) return;
-        if (!active()) {
-          withdrawn = true;
-          return;
-        }
-        WidgetsBinding.instance.addPostFrameCallback(checkVisibility);
-      }
-
-      if (widget.workspaceCurrent != null ||
-          Navigator.of(context) != Navigator.of(context, rootNavigator: true)) {
-        WidgetsBinding.instance.addPostFrameCallback(checkVisibility);
-      }
-      try {
-        await save();
-      } finally {
-        pending = false;
+    return () {
+      if (active()) {
+        _whileVisible(active, () => withdrawn = true, save);
       }
     };
+  }
+
+  // Parent ownership and enclosing routes can change without a local
+  // navigation event. A return must not renew permission during storage I/O.
+  Future<void> _whileVisible(
+    bool Function() active,
+    VoidCallback withdraw,
+    Future<void> Function() action,
+  ) async {
+    var pending = true;
+    void checkVisibility(Duration _) {
+      if (!pending || !mounted) return;
+      if (!active()) {
+        withdraw();
+        return;
+      }
+      WidgetsBinding.instance.addPostFrameCallback(checkVisibility);
+    }
+
+    if (widget.workspaceCurrent != null ||
+        Navigator.of(context) != Navigator.of(context, rootNavigator: true)) {
+      WidgetsBinding.instance.addPostFrameCallback(checkVisibility);
+    }
+    try {
+      await action();
+    } finally {
+      pending = false;
+    }
   }
 
   VoidCallback? get _reviewAction {
@@ -267,10 +281,19 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
     ).push(prompt);
     final owned = identical(_prompt, prompt);
     if (owned) _prompt = null;
-    await current.inspect(
-      request,
-      confirmed: owned && consent == true && active(),
-      stillCurrent: active,
+    if (!owned || consent != true || !active()) {
+      await current.inspect(request, confirmed: false);
+      return;
+    }
+    // Capture after our own confirmation route has left the page.
+    final generation = _actionGeneration;
+    var withdrawn = false;
+    bool admitted() =>
+        !withdrawn && generation == _actionGeneration && active();
+    await _whileVisible(
+      admitted,
+      () => withdrawn = true,
+      () => current.inspect(request, confirmed: true, stillCurrent: admitted),
     );
   }
 
@@ -322,12 +345,19 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
                 onPressed: _reviewAction,
                 child: const Text('Review public branch'),
               ),
+              if (controller.supportsReload)
+                OutlinedButton(
+                  onPressed: _reloadAction,
+                  child: const Text('Reload saved history'),
+                ),
               if (controller.busy)
                 OutlinedButton(
                   onPressed: _stopAction,
                   child: Text(
                     controller.stopping
                         ? 'Finishing cleanup…'
+                        : controller.supportsReload
+                        ? 'Stop branch review'
                         : 'Stop public request',
                   ),
                 ),
