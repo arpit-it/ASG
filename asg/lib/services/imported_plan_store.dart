@@ -87,6 +87,17 @@ class ImportedPlanStore {
         : null;
   }
 
+  /// A linked Plan must be compared with the original from the same snapshot.
+  /// Draft preparation selects its own original before refreshing just the Plan.
+  Future<void>? refreshForReview(String root) {
+    if (capturedLinkedCommit != null) {
+      final pending = ImportedLinkedCommitSourceStore(records)
+          .refresh(root, includePlan: true);
+      if (pending != null) return pending;
+    }
+    return refresh(root);
+  }
+
   // A shared session may already have replaced the displayed approval even
   // when the captured source and requirements are still identical.
   bool matchesSaved(String root, ImportedPlan expected) {

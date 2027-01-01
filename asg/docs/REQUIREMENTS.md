@@ -44377,3 +44377,12 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     result as history, preserve the existing saved bytes and require
     a successful comparison reload and fresh consent before saving.
     Withdrawal must prevent writes and preserve its own message.
+  - F17-MAC-A1 / F20-AP2 under #404. [PR #1723](https://github.com/arpit-it/ASG/pull/1723)
+    merged at a23f3385. When explicitly reviewing a saved advisory
+    answer as a Plan draft, show the historical edit and limited SDK
+    findings only when the observation matches that exact answer.
+    Select the latest saved original separately. A peer replacement
+    must invalidate the older approval on reload and prevent a stale
+    draft save. Support same-window recovery after a missing or corrupt
+    original is restored. Cancel leaves the previous Plan unchanged.
+    Live linked verification must exercise diagnostics and draft review.

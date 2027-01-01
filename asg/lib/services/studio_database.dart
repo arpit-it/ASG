@@ -111,6 +111,7 @@ class StudioDatabase
         ProjectChatHistoryStorage,
         AdvisoryHistoryStorage,
         ImportedPlanHistoryStorage,
+        LinkedCommitSourceHistoryStorage,
         JointProposalHistoryStorage,
         LinkedComparisonStorage,
         LinkedCopyStorage,
@@ -720,6 +721,15 @@ class StudioDatabase
     }
     await _refreshHistory(key);
   }
+
+  @override
+  Future<void> refreshLinkedCommitSource(
+    String root, {
+    required bool includePlan,
+  }) => _refreshCopyRows([
+    ImportedLinkedCommitSourceStore.key(root),
+    if (includePlan) ImportedPlanStore.key(root),
+  ]);
 
   @override
   Future<void> refreshJointProposal(String root) =>

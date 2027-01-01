@@ -31354,3 +31354,17 @@ Recheck the source before treating a result as current. Withdrawing
 a write leaves this read-only verification independent of consent.
 A verified historical result can be saved again with fresh consent
 after restoring the receipts, without another SDK call.
+
+## 1 January 2027 — Reopening a linked Plan and saved advice (#404)
+
+[PR #1723](https://github.com/arpit-it/ASG/pull/1723) merged at a23f3385.
+The verified Mac tests used Qwen3.8-27B-4bit on MLX/Metal and the
+installed publisher SDK. Ten inference cases and seven SDK cases
+passed. The temporary worker exited after it became idle.
+
+History viewing stays read-only. Explicit draft review uses the
+saved answer's context digest to identify the historical findings.
+The latest original can differ from the file behind that answer.
+Refresh the saved original when preparing a new review and retain
+the exact selection during a save. Reloading a linked Plan reads
+both its original and Plan together before recognizing approval.

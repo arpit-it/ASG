@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -8,16 +9,33 @@ import 'package:asg/controllers/imported_plan_controller.dart';
 import 'package:asg/models/imported_plan.dart';
 import 'package:asg/services/advisory_plan_draft_store.dart';
 import 'package:asg/services/imported_linked_commit_proposal_store.dart';
+import 'package:asg/services/imported_linked_commit_source_store.dart';
 import 'package:asg/services/imported_plan_store.dart';
+import 'package:asg/services/record_storage.dart';
 import 'package:asg/services/studio_database.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sembast/sembast_io.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'advisory_plan_draft_store_test.dart' show draftFixture;
+import 'advisory_plan_draft_store_test.dart' show DraftRecords, draftFixture;
 import 'imported_linked_commit_context_test.dart' show planningInspection;
 import 'imported_linked_commit_proposal_test.dart' show contextWithText;
 import 'saved_dart_observation_native_test.dart' show nativeRows;
+
+class _PausedSource extends DraftRecords
+    implements LinkedCommitSourceHistoryStorage {
+  final requested = Completer<(String, bool)>();
+  final resume = Completer<void>();
+
+  @override
+  Future<void> refreshLinkedCommitSource(
+    String root, {
+    required bool includePlan,
+  }) {
+    requested.complete((root, includePlan));
+    return resume.future;
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -79,6 +97,107 @@ void main() {
     expect(owner.current, isTrue);
     expect(owner.plan!.toJson(), saved.toJson());
   }
+
+  final originalKey = ImportedLinkedCommitSourceStore.key(inspection.root);
+  final original = StoreRef<String, String>('records').record(originalKey);
+  for (final change in ['replacement', 'deletion', 'corruption']) {
+    test(
+      'linked plan reload rejects peer original $change and recovers on repair',
+      () async {
+        final approved = plan.plan!;
+        final initial = reader.getString(originalKey)!;
+        switch (change) {
+          case 'replacement':
+            final newer = draftFixture(
+              sourceText: 'void main() { /* newer */ }\n',
+            );
+            await writer.setString(
+              originalKey,
+              newer.records.values[originalKey]!,
+            );
+          case 'deletion':
+            await original.delete(db);
+          case 'corruption':
+            await original.put(db, '{');
+        }
+        final changed = await nativeRows(db);
+        expect(changed[originalKey], isNot(initial));
+        expect(reader.getString(originalKey), initial);
+        await plan.load();
+        expect(plan.approved, isFalse);
+        expect(plan.canReviewLinkedProposal, isFalse);
+        expect(plan.current, isFalse);
+        expect(plan.error, isNotNull);
+        expect(plan.plan, same(approved));
+        expect(await nativeRows(db), changed);
+
+        await writer.setString(originalKey, initial);
+        expect(plan.approved, isFalse);
+        await plan.load();
+        expect(plan.error, isNull);
+        expect(plan.plan!.toJson(), approved.toJson());
+        expect(plan.approved, isTrue);
+        expect(plan.canReviewLinkedProposal, isTrue);
+        expect(await nativeRows(db), {...changed, originalKey: initial});
+      },
+    );
+  }
+
+  test(
+    'refreshing the original alone never refreshes a plan or another root',
+    () async {
+      final source = ImportedLinkedCommitSourceStore(reader);
+      final before = reader.getString(key);
+      await saveDraft(writer);
+      await original.delete(db);
+      final after = await nativeRows(db);
+      await source.refresh('/another');
+      expect(reader.getString(originalKey), isNotNull);
+      await source.refresh(inspection.root);
+      expect(reader.getString(originalKey), isNull);
+      expect(reader.getString(key), before);
+      expect(await nativeRows(db), after);
+    },
+  );
+
+  test(
+    'unlinked review and Plan-only refresh leave saved originals alone',
+    () async {
+      await original.delete(db);
+      final after = await nativeRows(db);
+      await ImportedPlanStore(reader).refreshForReview(inspection.root);
+      await plan.store.refresh(inspection.root);
+      expect(
+        reader.getString(originalKey),
+        fixture.records.values[originalKey],
+      );
+      expect(await nativeRows(db), after);
+    },
+  );
+
+  test('disposal retires a pending linked review before a late read', () async {
+    final records = _PausedSource()..values.addAll(fixture.records.values);
+    final owner = ImportedPlanController(
+      inspection.root,
+      ImportedPlanStore(records, capturedLinkedCommit: context),
+      inspection: inspection,
+    );
+    addTearDown(owner.dispose);
+    var notifications = 0;
+    owner.addListener(() => notifications++);
+    final load = owner.load();
+    expect(await records.requested.future, (inspection.root, true));
+    expect(owner.busy, isTrue);
+    expect(owner.approved, isFalse);
+    expect(notifications, 1);
+    owner.dispose();
+    records.resume.complete();
+    await load;
+    expect(notifications, 1);
+    expect(owner.plan, isNull);
+    expect(owner.canReviewLinkedProposal, isFalse);
+    expect(records.values, fixture.records.values);
+  });
 
   test('refresh rejects unrelated records without replacing them', () async {
     final before = await nativeRows(db);

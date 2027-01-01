@@ -57,7 +57,7 @@ class ImportedAdvisoryHistoryController extends BaseController {
     return AdvisoryPlanDraftController(
       inspection: inspection!,
       answer: _saved!,
-      store: AdvisoryPlanDraftStore(store.records),
+      store: AdvisoryPlanDraftStore(store.records, restoreDiagnostic: true),
     );
   }
 
