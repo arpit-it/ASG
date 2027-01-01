@@ -16,9 +16,31 @@ class ImportedAdvisoryHistoryScreen extends StatefulWidget {
 }
 
 class _HistoryState extends State<ImportedAdvisoryHistoryScreen> {
+  // Empty and failed refreshes can leave the same saved answer in place.
+  Object _reloadToken = Object();
+
+  void _retireReload() => _reloadToken = Object();
+
+  VoidCallback? _reloadAction(ImportedAdvisoryHistoryController owner) {
+    if (owner.loading || owner.isDisposed) return null;
+    final token = _reloadToken;
+    return () {
+      if (!mounted ||
+          !identical(owner, widget.controller) ||
+          !identical(token, _reloadToken) ||
+          owner.isDisposed ||
+          owner.loading ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      unawaited(owner.load());
+    };
+  }
+
   @override
   void initState() {
     super.initState();
+    widget.controller.addListener(_retireReload);
     unawaited(widget.controller.load());
   }
 
@@ -26,13 +48,16 @@ class _HistoryState extends State<ImportedAdvisoryHistoryScreen> {
   void didUpdateWidget(covariant ImportedAdvisoryHistoryScreen old) {
     super.didUpdateWidget(old);
     if (!identical(old.controller, widget.controller)) {
+      old.controller.removeListener(_retireReload);
       old.controller.dispose();
+      widget.controller.addListener(_retireReload);
       unawaited(widget.controller.load());
     }
   }
 
   @override
   void dispose() {
+    widget.controller.removeListener(_retireReload);
     widget.controller.dispose();
     super.dispose();
   }
@@ -91,7 +116,7 @@ class _HistoryState extends State<ImportedAdvisoryHistoryScreen> {
                 ),
             ],
             TextButton(
-              onPressed: c.loading ? null : c.load,
+              onPressed: _reloadAction(c),
               child: const Text('Reload saved answer'),
             ),
           ],

@@ -168,6 +168,58 @@ void main() {
     },
   );
 
+  for (final scenario in ['covered', 'empty', 'failed', 'disposed']) {
+    testWidgets('active advisory rejects a retained reload when $scenario', (
+      t,
+    ) async {
+      final records = PausedAnswers(), provider = AdvisoryProvider();
+      final c = await controller(records, provider);
+      await t.pumpWidget(
+        MaterialApp(home: ImportedAdvisoryScreen(controller: c)),
+      );
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), 'Pending question');
+      final button = find.widgetWithText(OutlinedButton, 'Reload saved answer');
+      await t.ensureVisible(button);
+      VoidCallback action() => t.widget<OutlinedButton>(button).onPressed!;
+      final retained = action();
+      final nav = Navigator.of(t.element(button));
+      if (scenario == 'covered') {
+        nav.push<void>(MaterialPageRoute(builder: (_) => const Scaffold()));
+        await t.pumpAndSettle();
+      } else if (scenario == 'disposed') {
+        await t.pumpWidget(const SizedBox());
+      } else {
+        if (scenario == 'failed') {
+          final pause = records.pause = Completer<void>();
+          final pending = c.load();
+          pause.completeError(StateError('History unavailable'));
+          await pending;
+          expect(c.error, isNotNull);
+          records.pause = null;
+        } else {
+          await c.load();
+        }
+      }
+      final reads = records.reads;
+      retained();
+      expect(records.reads, reads);
+      if (scenario == 'disposed') return;
+      if (scenario == 'covered') nav.pop();
+      await t.pumpAndSettle();
+      final fresh = action();
+      fresh();
+      await t.pumpAndSettle();
+      fresh();
+      await t.pumpAndSettle();
+      expect(records.reads, reads + 1);
+      expect(c.canAsk, isTrue);
+      expect(c.error, isNull);
+      expect(find.text('Pending question'), findsOneWidget);
+      expect(provider.calls, 0);
+    });
+  }
+
   testWidgets('idle reload retains the question and does not send it', (
     tester,
   ) async {

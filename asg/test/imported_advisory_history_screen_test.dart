@@ -98,6 +98,63 @@ void main() {
     },
   );
 
+  for (final scenario in [
+    'covered',
+    'reloaded',
+    'empty',
+    'failed',
+    'removed',
+  ]) {
+    testWidgets('history reload rejects retained action when $scenario', (
+      t,
+    ) async {
+      final records = HistoryRecords()
+        ..raw = switch (scenario) {
+          'empty' => null,
+          'failed' => 'invalid',
+          _ => savedHistory(),
+        };
+      final owner = ImportedAdvisoryHistoryController(
+        root: '/history',
+        store: ImportedAdvisoryStore(records),
+      );
+      await t.pumpWidget(
+        MaterialApp(home: ImportedAdvisoryHistoryScreen(controller: owner)),
+      );
+      final button = find.widgetWithText(TextButton, 'Reload saved answer');
+      VoidCallback action() => t.widget<TextButton>(button).onPressed!;
+      final retained = action();
+      final nav = Navigator.of(t.element(button));
+      if (scenario == 'covered') {
+        nav.push<void>(MaterialPageRoute(builder: (_) => const Scaffold()));
+        await t.pumpAndSettle();
+      } else if (scenario == 'removed') {
+        await t.pumpWidget(const SizedBox());
+      } else {
+        // The old button must retire even before the next frame, including
+        // when both loads yield the same error or empty history.
+        await owner.load();
+      }
+      final reads = records.reads;
+      records.raw = savedHistory().replaceFirst(
+        'Retained historical answer',
+        'Fresh answer',
+      );
+      retained();
+      expect(records.reads, reads);
+      if (scenario == 'removed') return;
+      if (scenario == 'covered') nav.pop();
+      await t.pumpAndSettle();
+      final reload = action();
+      reload();
+      reload();
+      await t.pumpAndSettle();
+      expect(records.reads, reads + 1);
+      expect(owner.error, isNull);
+      expect(find.text('Fresh answer'), findsOneWidget);
+    });
+  }
+
   for (final scenario in ['reload', 'covered', 'duplicate']) {
     testWidgets('history draft review guards $scenario', (t) async {
       final records = HistoryRecords()..raw = savedHistory();

@@ -31190,3 +31190,10 @@ offline title regression in imported_linked_plan_native_test.dart.
 ASG_REAL_INFERENCE=true also runs it with live planning. The fixture
 scripts consent and replacement text. No imported project execution
 permission is added.
+
+## 1 January 2027 — #404 advisory reload controls
+
+PR #1708 merged at 9442b463ddb8de2ab469242205966dadb61ce6c9.
+Empty and failed reads can leave the same saved answer visible. Retire
+prior reload callbacks on notification even before the next frame.
+Preserve a fresh retry on the visible page.

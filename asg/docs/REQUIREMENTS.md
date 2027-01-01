@@ -44246,3 +44246,11 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     fixture, verify the missing title on the baseline and the passing
     test with approved edited bytes, then reopen and compare. Keep the
     original untouched. Packaged repair and final review remain open.
+  - F17-MAC-A1 / #404. [PR #1708](https://github.com/arpit-it/ASG/pull/1708)
+    merged as 9442b463. Diagnostic draft handoff, durable answer checks
+    and the isolated Flutter title regression passed. Scripted consent
+    and replacement text do not establish packaged repair acceptance.
+  - F17-MAC-A1 / #404, in progress. On both advisory screens allow
+    Reload saved answer only from the current page and current state.
+    Ignore queued actions after a failed or empty refresh. A fresh retry
+    must work without sending the question or discarding typed text.
