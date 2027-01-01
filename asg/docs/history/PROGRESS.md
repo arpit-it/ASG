@@ -43330,3 +43330,21 @@ two offline native repository scenarios and 114 policy checks.
 On the PR head the live advisory and both linked Flutter cases passed
 on MLX/Metal with Qwen3.8-27B-4bit. The worker exited cleanly.
 Remote repository acceptance remains open.
+
+## 1 January 2027 — Retiring old consent after a saved original changes (#404)
+
+[Full verification](https://github.com/arpit-it/ASG/issues/404#issuecomment-8284375458)
+covers Save, Read and both copy Prepare actions after original repair.
+The local reviewer accepted the head. GitHub recorded a comment.
+The signed main tree matched 6d4bea63bc4f035fa2ea861d11da9e76fa8161ff.
+Job IDs cover scope, selected regressions, Flutter and Python in order.
+
+| PR | Tested head | Fresh review | Passing CI jobs | Merge | Main build |
+| --- | --- | --- | --- | --- | --- |
+| [#1730](https://github.com/arpit-it/ASG/pull/1730) | edd441bbe180416bcc8919b2c37592b99677f4de | [COMMENTED](https://github.com/arpit-it/ASG/pull/1730#pullrequestreview-6584222332) | [164612085131, 164612850169, 164614062501, 164614062494](https://github.com/arpit-it/ASG/actions/runs/53158062739) | e6dd4c046d55105505cf1326f14956dc3e2a1a69 | [164614357692](https://github.com/arpit-it/ASG/actions/runs/53158786062/job/164614357692) |
+
+The integrated tree passed analysis, formatting, 580 related tests,
+two offline native repository scenarios and 114 policy checks.
+On the PR head the live advisory and both linked Flutter cases passed
+on MLX/Metal with Qwen3.8-27B-4bit. The worker exited cleanly.
+Remote repository acceptance remains open.

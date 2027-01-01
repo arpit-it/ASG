@@ -44423,3 +44423,8 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     missing or unreadable original, require fresh review before Save,
     Read or either Prepare even after an exact restoration. An unchanged
     refresh or a change at another root must keep the review usable.
+  - F17-MAC-A1 / F20 under #404. [PR #1730](https://github.com/arpit-it/ASG/pull/1730)
+    merged at e6dd4c04. For F20-RI1, recheck the reviewed
+    path and the missing direct Git config entry before reporting absence.
+    Return no remote identities if the config appears during inspection.
+    Only a fresh, explicit read may report the new declarations.

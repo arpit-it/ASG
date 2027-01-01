@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from git_remote_metadata import inspect, inspect_linked, parse_config, MAX_BYTES
 
 class RemoteConfigTests(unittest.TestCase):
@@ -40,6 +41,58 @@ class RemoteConfigTests(unittest.TestCase):
             self.assertEqual(inspect(str(root))['status'],'observed');self.assertEqual(config.read_bytes(),raw)
             def change():config.write_bytes(raw+b'# changed\n')
             self.assertEqual(inspect(str(root),after_read=change)['status'],'changed')
+
+    def test_missing_direct_config_must_still_be_absent_at_publication(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            (root / '.git').mkdir()
+            config = root / '.git/config'
+            self.assertEqual(inspect(str(root))['status'], 'not_present')
+            self.assertFalse(config.exists())
+
+            raw = b'[remote "origin"]\n url = https://example.com/owner/repo\n'
+            raced = inspect(str(root), after_read=lambda: config.write_bytes(raw))
+            self.assertEqual(raced['status'], 'changed')
+            self.assertEqual(raced['remotes'], [])
+            self.assertEqual(config.read_bytes(), raw)
+            retry = inspect(str(root))
+            self.assertEqual(retry['status'], 'observed')
+            self.assertEqual(retry['remotes'][0]['name'], 'origin')
+
+    def test_missing_direct_config_rechecks_the_entry_without_following_links(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            (root / '.git').mkdir()
+            config = root / '.git/config'
+            real_stat = os.stat
+
+            def add_link_after_directory_check(name, **kwargs):
+                info = real_stat(name, **kwargs)
+                if name == '.git':
+                    config.symlink_to('missing')
+                return info
+
+            with patch.object(os, 'stat', add_link_after_directory_check):
+                raced = inspect(str(root))
+            self.assertTrue(config.is_symlink())
+            self.assertEqual(raced['status'], 'changed')
+            self.assertEqual(raced['remotes'], [])
+
+    def test_missing_direct_config_refuses_replaced_folders(self):
+        for folder in ('repo', 'repo/.git'):
+            with self.subTest(folder=folder), tempfile.TemporaryDirectory() as temp:
+                base = Path(temp).resolve()
+                root = base / 'repo'
+                (root / '.git').mkdir(parents=True)
+
+                def replace():
+                    (base / folder).rename(base / 'previous')
+                    (root / '.git').mkdir(parents=True)
+
+                raced = inspect(str(root), after_read=replace)
+                self.assertEqual(raced['status'], 'changed')
+                self.assertEqual(raced['remotes'], [])
+                self.assertEqual(inspect(str(root))['status'], 'not_present')
 
     def test_indirection_symlink_and_oversize_never_read_outside_config(self):
         with tempfile.TemporaryDirectory() as temp:
