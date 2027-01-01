@@ -64,6 +64,14 @@ class ImportedLinkedCommitEditComparisonStore {
     selectionRunner,
   }) : _selection = selectionRunner ?? _computeSelection;
   final RecordStorage records;
+
+  Future<void>? refresh(String root) {
+    final storage = records;
+    return storage is CopyReviewStorage
+        ? storage.refreshEditComparison(root, linked: true)
+        : null;
+  }
+
   final Future<ImportedLinkedCommitEditComparisonRequest> Function(
     LinkedComparisonSelectionJob,
   )

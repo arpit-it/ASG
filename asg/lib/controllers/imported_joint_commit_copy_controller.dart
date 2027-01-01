@@ -180,6 +180,8 @@ class ImportedJointCommitCopyController extends BaseController {
     final generation = ++_generation;
     _busy = true;
     _ready = false;
+    _selected = null;
+    _history = null;
     _stopped = false;
     _error = null;
     _stale = _draft != null;
@@ -188,6 +190,11 @@ class ImportedJointCommitCopyController extends BaseController {
       _lease = store.acquire();
       update();
       _success(generation);
+      final refresh = store.refreshHistory(root);
+      if (refresh != null) {
+        await refresh;
+        _success(generation);
+      }
       final history = store.history(root);
       await _verify(history.inputs, () => _success(generation));
       _success(generation);

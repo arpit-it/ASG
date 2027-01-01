@@ -46,9 +46,24 @@ abstract interface class AskHistoryStorage implements RecordStorage {
   Future<void> refreshAskHistory();
 }
 
+/// Read a saved joint proposal without replacing its reviewed inputs.
+abstract interface class JointProposalHistoryStorage implements RecordStorage {
+  Future<void> refreshJointProposal(String root);
+}
+
 /// Re-read one project's chat and Plan decision without granting new consent.
 abstract interface class ProjectChatHistoryStorage implements RecordStorage {
   Future<void> refreshProjectChatHistory(String key);
+}
+
+/// Reload a joint copy journal without renewing the reviewed proposal.
+abstract interface class JointCopyHistoryStorage implements RecordStorage {
+  Future<void> refreshJointCopyHistory(String root);
+}
+
+/// Reload the proposed-copy journal without changing the approved inputs.
+abstract interface class JointEditHistoryStorage implements RecordStorage {
+  Future<void> refreshJointEditHistory(String root);
 }
 
 /// Re-read one advisory answer without refreshing its inputs or authorizing work.
@@ -74,6 +89,26 @@ abstract interface class LinkedCopyStorage implements RecordStorage {
 /// Refresh only the original repository comparison history.
 abstract interface class OriginalComparisonStorage implements RecordStorage {
   Future<void> refreshOriginalComparison(String key);
+}
+
+/// Re-read original copy attempts and, for review, the proposal and plan.
+abstract interface class OriginalCopyStorage implements RecordStorage {
+  Future<void> refreshOriginalCopy(String root, {required bool includeReview});
+}
+
+/// Refresh the edited copy journal, including its baseline only for active review.
+abstract interface class OriginalEditStorage implements RecordStorage {
+  Future<void> refreshOriginalEdit(String root, {required bool includeReview});
+}
+
+/// Refresh the linked edit journal and only the requested review inputs.
+abstract interface class LinkedEditStorage implements RecordStorage {
+  Future<void> refreshLinkedEdit(String root, {required bool includeReview});
+}
+
+/// Reload only the journals needed for read-only copy reviews.
+abstract interface class CopyReviewStorage implements RecordStorage {
+  Future<void> refreshEditComparison(String root, {required bool linked});
 }
 
 /// Narrow recovery access to the active model record, including unreadable bytes.

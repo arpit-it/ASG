@@ -140,11 +140,19 @@ class ImportedLinkedCommitCopyRecheckController extends BaseController {
     final generation = ++_generation;
     _busy = true;
     _ready = false;
+    _selected = null;
+    _history = null;
     _resultValid = false;
     _stopped = false;
     _error = null;
     _operationPending = true;
     try {
+      final refresh = store.refresh(root);
+      if (refresh != null) {
+        update();
+        await refresh;
+        _success(generation);
+      }
       _history = store.history(root).record;
       _lease = store.acquire();
       update();
