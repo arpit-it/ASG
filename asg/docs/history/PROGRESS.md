@@ -43430,3 +43430,21 @@ On the published head, 111 focused cases and both isolated offline
 macOS Flutter workflows passed with the installed SDK. The walkthrough
 covered approval, copies, comparison and preservation of staged,
 unstaged and untracked work. It did not use a private remote.
+
+## 1 January 2027 — Joint folder-picker recovery (#404)
+
+[Verification](https://github.com/arpit-it/ASG/issues/404#issuecomment-8285902147) covers changes to saved comparisons and receipts.
+The reviewer accepted the exact revision locally. GitHub recorded a comment.
+All required checks passed with no unresolved threads.
+The signed merge matched tree e4e11ea32d796ec13227de371f8a57865455ba12.
+Job IDs cover scope, selected regressions, Flutter and Python in that order.
+
+| PR | Tested head | Fresh review | Passing CI jobs | Merge | Main build |
+| --- | --- | --- | --- | --- | --- |
+| [#1735](https://github.com/arpit-it/ASG/pull/1735) | c30926a8a35c1a0a9adcf9dfcd976712f64e541b | [COMMENTED](https://github.com/arpit-it/ASG/pull/1735#pullrequestreview-6584682420) | [164640761409, 164641172028, 164642346345, 164642346418](https://github.com/arpit-it/ASG/actions/runs/53167175777) | 11ee8b8b81d5465d4f606ea114e1731597fa87dc | [164642625964](https://github.com/arpit-it/ASG/actions/runs/53167770283/job/164642625964) |
+
+Six controller and two widget cases reproduced stale folder results.
+After the fix 413 related Flutter tests, three opt-in native host cases,
+analysis, formatting and 114 CI policy tests passed. The published head
+passed the 95 focused regressions and 38 native baseline, deadline,
+Stop and captured-identity checks. No authenticated remote was used.

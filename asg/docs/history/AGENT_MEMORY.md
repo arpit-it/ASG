@@ -31470,3 +31470,11 @@ the saved comparison or copy history without a parent notification.
 For both joint pickers, check the captured inputs before opening, on
 return and after completion listeners. Retain the typed destination
 and earlier receipt on refusal. Reload before trusting changed inputs.
+
+## 1 January 2027 — Reopen a public branch (#404)
+
+A saved selection is historical. Use saved branch only copies the displayed
+owner, repository and literal branch into an empty form on request. Never
+restore the old commit as a current observation. Reading it again requires
+confirmation, and saving a new tip is still a separate action. Keep HEAD
+and leading-hyphen bookmarks display-only.

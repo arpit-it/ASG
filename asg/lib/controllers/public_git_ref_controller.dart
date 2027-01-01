@@ -69,6 +69,24 @@ class PublicGitRefController extends BaseController {
       !confirming &&
       !cleanupUncertain;
 
+  // The displayed bookmark supplies only identifiers. It never grants a
+  // lookup, a Save, or permission to use a newer bookmark after a reload.
+  PublicGitRefRequest? Function()? get savedBranchAction {
+    final request = _historical?.observation.request;
+    final generation = _generation;
+    bool available() =>
+        !isDisposed && supported && !busy && !confirming && !cleanupUncertain;
+    if (request == null || !request.supportsBranchLookup || !available()) {
+      return null;
+    }
+    return () =>
+        available() &&
+            generation == _generation &&
+            identical(request, _historical?.observation.request)
+        ? request
+        : null;
+  }
+
   Future<void> Function()? get reloadAction {
     if (!canReload) return null;
     final previous = _generation;
