@@ -31451,3 +31451,14 @@ selection and workspace registry together. Leave the other session
 records alone. A reload never asks the provider or authorizes a Save.
 The native database tests use controlled branch replies. They cannot
 establish private repository access.
+
+## 1 January 2027 — Saved inputs in linked repository reviews (#404)
+
+When another session changes the public target, a refused source read
+can leave the local picker offering the same obsolete identifier.
+Read the target and folder registry again for explicit review and check
+the exact choice before prefilling the draft. Keep source consent separate.
+On the original-copy screen, guard the Plan label and both sides of folder
+selection even before the first copy draft. Keep historical receipts visible
+when the Plan is withdrawn. Check before opening and after returning from
+the proposed-copy picker too. These local checks do not authenticate Git.

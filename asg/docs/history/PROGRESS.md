@@ -43392,3 +43392,22 @@ On merged main a disposable local database test across four cold
 opens confirmed no implicit connection, no replacement on a branch
 mismatch and a fresh Save for a new tip. The test used fixture HTTP.
 F20 authenticated repository delivery remains open under #404.
+
+## 1 January 2027 — Public branch history across windows (#404)
+
+[Verification](https://github.com/arpit-it/ASG/issues/404#issuecomment-8285232730) covers the saved branch and workspace checks.
+The reviewer accepted the exact head locally. GitHub recorded a comment.
+All required checks passed. The signed merge matches tree 68411cd990c4a441a698762b17e37ee7e14e5986.
+The jobs below cover scope, selected regressions, Flutter and Python in that order.
+
+| PR | Tested head | Fresh review | Passing CI jobs | Merge | Main build |
+| --- | --- | --- | --- | --- | --- |
+| [#1733](https://github.com/arpit-it/ASG/pull/1733) | 5464e8a53757105e31a6cd6cac53fa7a0d69c8cf | [COMMENTED](https://github.com/arpit-it/ASG/pull/1733#pullrequestreview-6584465638) | [164628152281, 164628670500, 164629446347, 164629446626](https://github.com/arpit-it/ASG/actions/runs/53163175529) | 6809359d9b61591d1bab6eba82be27ca4b5baafb | [164629948690](https://github.com/arpit-it/ASG/actions/runs/53163739387/job/164629948690) |
+
+Five two-session cases failed before the fix. Review now reads the branch
+selection and workspace together before dispatch and after the reply.
+A conflicting write permanently retires the draft's Save permission.
+Reload preserves typed inputs and does not call a provider.
+Analysis, formatting, 247 related Flutter cases and 114 CI policy tests
+passed. The published head passed a repeat of 24 focused cases.
+Controlled branch replies do not establish private repository access.

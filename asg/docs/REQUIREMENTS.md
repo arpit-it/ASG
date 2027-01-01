@@ -44439,3 +44439,9 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     Check both rows before dispatch and after a reply. A rejected Save
     must stay retired after exact restoration. Reload local history
     without any provider request and require a fresh review to save again.
+  - F17-MAC-A1 / F20-PR1 under #404. [PR #1733](https://github.com/arpit-it/ASG/pull/1733)
+    merged at 6809359d9b61591d1bab6eba82be27ca4b5baafb. Continue the linked review flow.
+    Reopen the current saved public commit after a peer change, require
+    explicit draft acceptance and reject stale dialogs. Retire both
+    original and proposed folder choices on Plan changes. Keep typed paths
+    and historical receipts. Never read source on target selection alone.

@@ -256,18 +256,18 @@ void main() {
         final original = 'c' * 40, edited = 'd' * 40;
         c.setCommit(original);
         final before = Map.of(records.values);
-        final target = c.preparePublicTarget()!;
+        final target = (await c.preparePublicTarget())!;
         store.edit = () {
           c.setCommit(edited);
           if (revert) c.setCommit(original);
         };
-        c.acceptPublicTarget(target, confirmed: true);
+        await c.acceptPublicTarget(target, confirmed: true);
         expect(store.edit, isNull);
         expect(c.commit, revert ? original : edited);
         expect(c.publicTarget, isNull);
         expect(host.calls, 0);
-        final fresh = c.preparePublicTarget()!;
-        c.acceptPublicTarget(fresh, confirmed: true);
+        final fresh = (await c.preparePublicTarget())!;
+        await c.acceptPublicTarget(fresh, confirmed: true);
         expect(c.publicTarget, same(fresh));
         expect(c.commit, fresh.commit);
         expect(host.calls, 0);
@@ -326,7 +326,10 @@ void main() {
     c.setCommit('c' * 40);
     await readSource(c);
     final prior = c.observation!.recordJson;
-    c.acceptPublicTarget(c.preparePublicTarget()!, confirmed: true);
+    await c.acceptPublicTarget(
+      (await c.preparePublicTarget())!,
+      confirmed: true,
+    );
     final request = await c.prepare();
     store.hold = 'saveAck';
     final work = c.inspect(request!, confirmed: true);
@@ -357,7 +360,10 @@ void main() {
       final before =
               records.values[ImportedLinkedCommitSourceStore.key('/project')],
           calls = host.calls;
-      c.acceptPublicTarget(c.preparePublicTarget()!, confirmed: true);
+      await c.acceptPublicTarget(
+        (await c.preparePublicTarget())!,
+        confirmed: true,
+      );
       final request = await c.prepare();
       host.gate = Completer<ImportedLinkedCommitSourceObservation>();
       final work = c.inspect(request!, confirmed: true);
@@ -385,19 +391,23 @@ void main() {
         host = SourceHost(),
         c = sourceController(records, head, host);
     c.setCommit('c' * 40);
-    final before = Map.of(records.values), target = c.preparePublicTarget()!;
+    final before = Map.of(records.values),
+        target = (await c.preparePublicTarget())!;
     expect(c.commit, 'c' * 40);
     expect(host.calls, 0);
     final copy = PublicGitRefLocalSourceSelection.capture(
       target.recordJson,
       workspaceId: target.workspaceId,
     );
-    c.acceptPublicTarget(copy, confirmed: true);
+    await c.acceptPublicTarget(copy, confirmed: true);
     expect(c.commit, 'c' * 40);
-    c.acceptPublicTarget(target, confirmed: false);
+    await c.acceptPublicTarget(target, confirmed: false);
     expect(c.commit, 'c' * 40);
     expect(records.values, before);
-    c.acceptPublicTarget(c.preparePublicTarget()!, confirmed: true);
+    await c.acceptPublicTarget(
+      (await c.preparePublicTarget())!,
+      confirmed: true,
+    );
     expect(c.commit, 'b' * 40);
     expect(c.publicTarget, isNotNull);
     expect(host.calls, 0);
@@ -423,7 +433,7 @@ void main() {
           host = SourceHost(),
           c = sourceController(records, head, host);
       c.setCommit('c' * 40);
-      final target = c.preparePublicTarget()!;
+      final target = (await c.preparePublicTarget())!;
       if (change == 'deleted') {
         records.values.remove(key);
       } else {
@@ -431,7 +441,7 @@ void main() {
             ? 'PRIVATE_CORRUPT'
             : publicLocalRecord(branch: 'other');
       }
-      c.acceptPublicTarget(target, confirmed: true);
+      await c.acceptPublicTarget(target, confirmed: true);
       expect(c.commit, 'c' * 40);
       expect(c.publicTarget, isNull);
       expect(host.calls, 0);
@@ -452,7 +462,10 @@ void main() {
       final prior =
               records.values[ImportedLinkedCommitSourceStore.key('/project')],
           calls = host.calls;
-      c.acceptPublicTarget(c.preparePublicTarget()!, confirmed: true);
+      await c.acceptPublicTarget(
+        (await c.preparePublicTarget())!,
+        confirmed: true,
+      );
       final request = await c.prepare();
       if (stage == 'dispatch') records.values.remove(key);
       if (stage == 'return') {
@@ -497,7 +510,10 @@ void main() {
     c.setCommit('c' * 40);
     await readSource(c);
     final prior = c.lastObserved;
-    c.acceptPublicTarget(c.preparePublicTarget()!, confirmed: true);
+    await c.acceptPublicTarget(
+      (await c.preparePublicTarget())!,
+      confirmed: true,
+    );
     host.refused = true;
     host.refusalReason = 'object_unavailable';
     await readSource(c);
@@ -513,13 +529,16 @@ void main() {
     final head = await readyHead(records),
         host = SourceHost(),
         c = sourceController(records, head, host);
-    c.acceptPublicTarget(c.preparePublicTarget()!, confirmed: true);
+    await c.acceptPublicTarget(
+      (await c.preparePublicTarget())!,
+      confirmed: true,
+    );
     c.setCommit('d' * 40);
     expect(c.publicTarget, isNull);
     c.addListener(() {
       if (c.confirming) c.dispose();
     });
-    expect(c.preparePublicTarget(), isNull);
+    expect(await c.preparePublicTarget(), isNull);
     expect(host.calls, 0);
     closeSource(c, head);
   });

@@ -22,6 +22,7 @@ import '../models/imported_linked_commit_source_observation.dart';
 import '../services/imported_linked_commit_source_host_factory.dart';
 import '../services/imported_linked_commit_source_store.dart';
 import '../services/record_storage.dart';
+import 'git_review_route.dart';
 import 'workspace_prompt.dart';
 
 class ImportedLinkedCommitSourcePanel extends StatefulWidget {
@@ -125,12 +126,45 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
     }
   }
 
+  // Watch only while storage is pending. The confirmation itself legitimately
+  // covers this page and starts a separate check after it closes.
+  Future<T> _whileTargetVisible<T>(
+    Object panel,
+    Future<T> Function(bool Function()) action,
+  ) async {
+    final route = ModalRoute.of(context);
+    var pending = true, withdrawn = false;
+    bool current() =>
+        !withdrawn && _currentPage(panel) && gitReviewRouteIsCurrent(route);
+    void check(Duration _) {
+      if (!pending) return;
+      if (!current()) {
+        withdrawn = true;
+        return;
+      }
+      WidgetsBinding.instance.addPostFrameCallback(check);
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback(check);
+    try {
+      return await action(current);
+    } finally {
+      pending = false;
+    }
+  }
+
   Future<void> _publicTarget() async {
     final panel = _panel, owner = controller;
-    final target = owner.preparePublicTarget();
+    if (!gitReviewRouteIsCurrent(ModalRoute.of(context))) return;
+    final target = await _whileTargetVisible(
+      panel,
+      (current) => owner.preparePublicTarget(stillCurrent: current),
+    );
     if (target == null) return;
-    if (!_currentPage(panel)) {
-      owner.acceptPublicTarget(target, confirmed: false);
+    if (!mounted ||
+        !_currentPage(panel) ||
+        !owner.reviewingPublicTarget(target)) {
+      await owner.acceptPublicTarget(target, confirmed: false);
       return;
     }
     final value = target.selection.observation;
@@ -168,9 +202,17 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
         ],
       ),
     );
-    owner.acceptPublicTarget(
-      target,
-      confirmed: accepted == true && _currentPage(panel),
+    if (!mounted || accepted != true || !_currentPage(panel)) {
+      await owner.acceptPublicTarget(target, confirmed: false);
+      return;
+    }
+    await _whileTargetVisible(
+      panel,
+      (current) => owner.acceptPublicTarget(
+        target,
+        confirmed: current(),
+        stillCurrent: current,
+      ),
     );
     if (_currentPage(panel) && identical(owner.publicTarget, target)) _sync();
   }
@@ -535,7 +577,11 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
               if (controller.stopAction case final stop?)
                 OutlinedButton(
                   onPressed: stop,
-                  child: const Text('Stop source read'),
+                  child: Text(
+                    controller.checkingTarget
+                        ? 'Stop target review'
+                        : 'Stop source read',
+                  ),
                 ),
             ],
           ),

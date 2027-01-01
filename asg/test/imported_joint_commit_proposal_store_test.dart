@@ -108,8 +108,8 @@ comparisonStoreFixture({
       root: source.root,
       commit: 'b' * 40,
     );
-    final target = source.preparePublicTarget()!;
-    source.acceptPublicTarget(target, confirmed: true);
+    final target = (await source.preparePublicTarget())!;
+    await source.acceptPublicTarget(target, confirmed: true);
   }
   await readSource(source);
   final docs = ProjectInstructionController(

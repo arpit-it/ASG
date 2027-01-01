@@ -33,7 +33,8 @@ class ImportedLinkedCommitCopyController extends BaseController {
   final ProjectInspection? inspection;
   final String? expectedHistoryDigest;
   final FolderPicker _picker;
-  ImportedLinkedCommitProposalRecord? get currentProposal => _selected?.saved;
+  ImportedLinkedCommitProposalRecord? get currentProposal =>
+      _inputsCurrent ? _selected?.saved : null;
   bool get canPick => canReview && _picker.supported;
   final ImportedLinkedCommitCopyStore store;
   final ImportedLinkedCommitCopyHost host;
@@ -80,7 +81,13 @@ class ImportedLinkedCommitCopyController extends BaseController {
   ImportedLinkedCommitCopyRecord? get history => _history;
   ImportedLinkedCommitCopyRequest? get draft => _draft;
   ImportedLinkedCommitCopyObservation? get reported => _reported;
-  String? get error => _error;
+  String? get error {
+    if (_error != null || isDisposed || busy || !_ready || _inputsCurrent) {
+      return _error;
+    }
+    return 'Saved inputs changed. Reload copy inputs and history before reviewing the original copy.';
+  }
+
   bool get busy =>
       _busy || _operationPending || _cancelPending || _disposePending;
   bool get historyOnly => inspection == null;
@@ -113,22 +120,29 @@ class ImportedLinkedCommitCopyController extends BaseController {
       !isDisposed &&
       !busy &&
       _ready &&
-      (_original?.current ?? true) &&
       host.supported &&
       !store.readBusy &&
-      (_history?.canBegin ?? false);
-  bool get stale {
-    if (_stale || _original?.current == false) return true;
-    if (_draft == null) return false;
+      (_history?.canBegin ?? false) &&
+      _inputsCurrent;
+
+  // Another view can refresh the Plan before this page has a draft.
+  // Review still verifies durable inputs for changes unseen by this session.
+  bool get _inputsCurrent {
+    final selected = _selected;
+    if (selected == null || _original?.current == false) return false;
     try {
-      store.requireInputs(_selected!.inputs);
-      return false;
-    } catch (_) {
+      store.requireInputs(selected.inputs);
       return true;
+    } catch (_) {
+      return false;
     }
   }
 
-  bool get canPrepare => canReview && _draft != null && !stale;
+  bool get stale =>
+      _stale ||
+      _original?.current == false ||
+      (_draft != null && !_inputsCurrent);
+  bool get canPrepare => canReview && _draft != null && !_stale;
   bool get canAcknowledge =>
       !isDisposed &&
       !busy &&
@@ -245,6 +259,7 @@ class ImportedLinkedCommitCopyController extends BaseController {
     String? picked;
     try {
       _success(generation);
+      if (!_inputsCurrent) return null;
       picked = await _picker.pick();
       _success(generation);
       if (picked != null) _stale = _draft != null;
@@ -259,7 +274,8 @@ class ImportedLinkedCommitCopyController extends BaseController {
     return !isDisposed &&
             generation == _generation &&
             !_stopped &&
-            revision == _destinationRevision
+            revision == _destinationRevision &&
+            _inputsCurrent
         ? picked
         : null;
   }
