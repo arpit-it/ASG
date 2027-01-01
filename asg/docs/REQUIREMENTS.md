@@ -44489,3 +44489,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     merged at eda08802e018cb6b34d46aa16fd63d93047eab36. Explain invalid commit
     IDs before review. Keep the draft intact and require separate consent
     after correction.
+  - F20-PL1 / #404. [PR #1742](https://github.com/arpit-it/ASG/pull/1742)
+    merged at 01a929b4c2edbef14ec92abb6f887b3b154fbd1c. When a saved target is
+    accepted, update only the commit. Preserve path order, whitespace and
+    cursor while keeping the normalized review selection and read consent.
