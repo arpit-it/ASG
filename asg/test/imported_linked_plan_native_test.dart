@@ -63,13 +63,17 @@ const _baselineFiles = {
   'lib/main.dart': original,
 };
 
+enum _TitleStage { original, edited, recovered }
+
 // Exercise only the three known fixture files. Flutter writes its own metadata
 // in a scratch project, never in the original, baseline or edited copy.
 Future<void> _stageTitleFixture(
   Directory scratch,
   String copy, {
-  required bool edited,
+  required _TitleStage stage,
+  required bool checkTitle,
 }) async {
+  final edited = stage != _TitleStage.original;
   for (final entry in _baselineFiles.entries) {
     final bytes = await File('$copy/${entry.key}').readAsBytes();
     final expected = edited && entry.key == 'lib/main.dart'
@@ -77,22 +81,21 @@ Future<void> _stageTitleFixture(
         : entry.value;
     expect(bytes, utf8.encode(expected), reason: entry.key);
     final file = File('${scratch.path}/${entry.key}');
-    if (edited && entry.key != 'lib/main.dart') {
+    if (stage == _TitleStage.edited && entry.key != 'lib/main.dart') {
       expect(await file.readAsBytes(), bytes, reason: entry.key);
       continue;
     }
     await file.parent.create(recursive: true);
     await file.writeAsBytes(bytes);
   }
-}
+  if (!checkTitle) return;
 
-Future<void> _checkTitle(Directory scratch, {required bool edited}) async {
   Future<ProcessResult> flutter(List<String> arguments) => Process.run(
     'flutter',
     ['--no-version-check', ...arguments],
     workingDirectory: scratch.path,
   );
-  if (!edited) {
+  if (stage != _TitleStage.edited) {
     final setup = await flutter(['pub', 'get', '--offline']);
     expect(setup.exitCode, 0, reason: '${setup.stdout}\n${setup.stderr}');
   }
@@ -696,8 +699,12 @@ _createCopies(
     await t.runAsync(() async {
       final copy = copies.lastPrepared!.observation!;
       final scratch = await Directory('$destination-check').create();
-      await _stageTitleFixture(scratch, copy.copyPath!, edited: false);
-      if (checkTitle) await _checkTitle(scratch, edited: false);
+      await _stageTitleFixture(
+        scratch,
+        copy.copyPath!,
+        stage: _TitleStage.original,
+        checkTitle: checkTitle,
+      );
       await Directory(editDestination).create();
     });
     final openEdit = find.text('Review a separate linked proposed copy');
@@ -938,8 +945,12 @@ void main() {
           }
         }
 
-        await _stageTitleFixture(scratch, edited.copyPath!, edited: true);
-        if (checkTitle) await _checkTitle(scratch, edited: true);
+        await _stageTitleFixture(
+          scratch,
+          edited.copyPath!,
+          stage: _TitleStage.edited,
+          checkTitle: checkTitle,
+        );
         await verify('2', 'matching');
         final candidate = File('${edited.copyPath}/lib/main.dart');
         final lastGood = await candidate.readAsBytes();
@@ -952,6 +963,14 @@ void main() {
         expect(await candidate.exists(), isFalse);
         await candidate.writeAsBytes(lastGood);
         await verify('5', 'matching', reviewDraft: true);
+        // No files or build state from the earlier passing check may carry over.
+        final recovered = await scratch.parent.createTemp('recovered-title-');
+        await _stageTitleFixture(
+          recovered,
+          edited.copyPath!,
+          stage: _TitleStage.recovered,
+          checkTitle: checkTitle,
+        );
         if (live && savedJson != null) {
           expect(savedAdvice, isNotNull);
           final viewer = await reviewed.reopen();

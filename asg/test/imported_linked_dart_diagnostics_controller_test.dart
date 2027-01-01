@@ -14,6 +14,7 @@ import 'package:flutter/foundation.dart' show FlutterError;
 import 'package:asg/controllers/imported_linked_dart_diagnostics_controller.dart';
 import 'package:asg/models/imported_linked_dart_diagnostics.dart';
 import 'package:asg/services/imported_linked_dart_diagnostics_host.dart';
+import 'package:asg/services/record_storage.dart' show CopyReviewStorage;
 import 'package:asg/services/inspected_folder_store.dart';
 import 'package:asg/services/imported_linked_commit_edit_comparison_store.dart';
 
@@ -153,6 +154,17 @@ Future<void> close(ImportedLinkedDartDiagnosticsController c) async {
   await c.cleanupFuture;
 }
 
+class _RefreshingRecords extends Records implements CopyReviewStorage {
+  final entered = Completer<(String, bool)>();
+  final gate = Completer<void>();
+
+  @override
+  Future<void> refreshEditComparison(String root, {required bool linked}) {
+    entered.complete((root, linked));
+    return gate.future;
+  }
+}
+
 class TrackedCleanupStore extends ImportedLinkedDartDiagnosticsStore {
   TrackedCleanupStore(super.records);
   Object? acquired;
@@ -161,6 +173,46 @@ class TrackedCleanupStore extends ImportedLinkedDartDiagnosticsStore {
 }
 
 void main() {
+  for (final action in ['Stop', 'dispose', 'storage failure']) {
+    test('$action during receipt refresh prevents SDK selection', () async {
+      final fixture = Fixture(), host = Host();
+      final records = _RefreshingRecords()..values.addAll(ready().values);
+      var selections = 0;
+      final store = storeFor(
+        records,
+        runner: (job) async {
+          selections++;
+          return runLinkedComparisonSelectionJob(job);
+        },
+      );
+      final owner = ImportedLinkedDartDiagnosticsController(
+        compared: fixture.compared,
+        observation: fixture.observed,
+        store: store,
+        host: host,
+      );
+      final loading = owner.load();
+      expect(await records.entered.future, (fixture.compared.root, true));
+      expect(store.readBusy, isTrue);
+      if (action == 'Stop') await owner.stop();
+      if (action == 'dispose') owner.dispose();
+      expect(store.readBusy, isTrue);
+      if (action == 'storage failure') {
+        records.gate.completeError(StateError('Cannot read receipts'));
+      } else {
+        records.gate.complete();
+      }
+      await loading;
+      await owner.cleanupFuture;
+      expect(store.readBusy, isFalse);
+      expect(owner.canPrepareSdkReview, isFalse);
+      if (action != 'dispose') expect(owner.error, isNotNull);
+      expect((selections, host.reviews, host.analyses), (0, 0, 0));
+      expect(records.writes, isEmpty);
+      if (action != 'dispose') await close(owner);
+    });
+  }
+
   test(
     'saved history is readable while a different worker owns the comparison',
     () async {

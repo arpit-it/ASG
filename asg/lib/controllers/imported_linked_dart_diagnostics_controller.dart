@@ -544,6 +544,20 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
     }
   }
 
+  Future<void> _verifySelection(
+    ImportedLinkedDartDiagnosticsSelection selected,
+    int generation,
+  ) async {
+    try {
+      await store.verify(selected, () => _alive(generation), lease: _lease!);
+    } catch (_) {
+      // A transaction can see peer changes that the local cache cannot.
+      // Require Reload before offering another review of unverified inputs.
+      if (!_stopped) _selected = null;
+      rethrow;
+    }
+  }
+
   Future<void> load() async {
     if (isDisposed || _busy || cleanupUncertain) return;
     _clearCurrent();
@@ -559,13 +573,19 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
     await _work((generation) async {
       await _loadSavedObservation();
       _alive(generation);
+      // A peer may have restored either receipt since the comparison opened.
+      final refresh = store.refreshReceipts(compared.root);
+      if (refresh != null) {
+        await refresh;
+        _alive(generation);
+      }
       final selected = await store.select(
         compared,
         observation,
         lease: _lease!,
         alive: () => _alive(generation),
       );
-      await store.verify(selected, () => _alive(generation), lease: _lease!);
+      await _verifySelection(selected, generation);
       _alive(generation);
       _selected = selected;
     });
@@ -580,7 +600,8 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
     ImportedLinkedDartSdkReviewRequest? prepared;
     await _work((generation) async {
       final selected = _selected!;
-      await store.verify(selected, () => _alive(generation), lease: _lease!);
+      await _verifySelection(selected, generation);
+      _alive(generation);
       final id = _reviewId();
       if (_usedReviews.contains(id)) {
         throw StateError('Review nonce already used.');
@@ -621,7 +642,7 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
     _resultValid = false;
     await _work((generation) async {
       final selected = _selected!;
-      await store.verify(selected, () => _alive(generation), lease: _lease!);
+      await _verifySelection(selected, generation);
       _alive(generation);
       if (!host.supported) throw StateError('SDK review unavailable.');
       _workerActive = true;
@@ -634,7 +655,7 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
       _observeCleanup(receiptUncertain: value.cleanupUncertain);
       _alive(generation);
       if (cleanupUncertain) throw StateError('SDK cleanup unconfirmed.');
-      await store.verify(selected, () => _alive(generation), lease: _lease!);
+      await _verifySelection(selected, generation);
       _alive(generation);
       _sdkReview = value;
       if (value.reviewed) {
@@ -690,7 +711,7 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
     _resultValid = false;
     await _work((generation) async {
       final selected = _selected!;
-      await store.verify(selected, () => _alive(generation), lease: _lease!);
+      await _verifySelection(selected, generation);
       _alive(generation);
       // Recheck capability after asynchronous journal verification too.
       if (!host.supported || !host.analysisSupported) {
@@ -706,7 +727,7 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
       _observeCleanup(receiptUncertain: value.cleanupUncertain);
       _alive(generation);
       if (cleanupUncertain) throw StateError('Diagnostic cleanup unconfirmed.');
-      await store.verify(selected, () => _alive(generation), lease: _lease!);
+      await _verifySelection(selected, generation);
       _alive(generation);
       _result = value;
       _resultValid = true;

@@ -43120,3 +43120,36 @@ remain open. These observations predate the pending Retry change.
   and a fresh press after restoration, with no host calls or writes.
   All 306 selected Flutter tests passed, with clean analysis and format.
   Packaged and live model acceptance remain separate.
+
+## 1 January 2027 — Peer changes to linked copy receipts (#404)
+
+- PR #1721 reviewed head 890621b017018375346e9cf683b6d7b87c9bf6b7.
+  [Fresh review](https://github.com/arpit-it/ASG/pull/1721#pullrequestreview-6583102339)
+  was COMMENTED on GitHub. Local review accepted the revision.
+  [CI 53133453651](https://github.com/arpit-it/ASG/actions/runs/53133453651)
+  passed scope 164534921122, focused 164535206202, Flutter
+  164536290606 and Python 164536290572. Protected merge
+  1ed7fe00a20ecd1d9dabcf0db7538461055ee235 matched reviewed tree
+  b4639b0dd1ee2e6e96a1a2540c07dcad8f3de88d. [Main build 164536596054](https://github.com/arpit-it/ASG/actions/runs/53133986482/job/164536596054)
+  passed.
+- Three live Qwen3.8-27B-4bit MLX/Metal cases passed on the reviewed
+  head. Seven live database reopen cases passed separately on main.
+  Four receipt recovery probes and eight peer changes passed with
+  recording hosts on main. [Evidence](https://github.com/arpit-it/ASG/issues/404#issuecomment-8280329543).
+  Full single-revision live and packaged acceptance remains open.
+- The native database reproduction failed in four reload cases after
+  another window repaired missing or corrupt receipts. Four further
+  cases found review controls still enabled after the database
+  rejected cached input before or during an SDK read. The recording
+  host confirmed that stale results were never accepted.
+- With refresh and selection invalidation in place, all eight cases
+  passed. The 264 selected Flutter checks included cancellation,
+  disposal, storage failure, comparison and original-copy rechecks.
+  Analysis, formatting and 114 CI policy tests passed. These local
+  checks used disposable databases and controlled SDK responses.
+- All 56 linked Plan and proposal tests passed. The macOS offline
+  title check took 64 seconds with ASG_LINKED_FLUTTER_TEST enabled.
+  The original failed at the expected assertion. The edited copy
+  passed, then passed again after external edit, deletion, repair
+  and reopen. The recovered test staged the three verified fixture
+  files in a fresh directory with no earlier build output.

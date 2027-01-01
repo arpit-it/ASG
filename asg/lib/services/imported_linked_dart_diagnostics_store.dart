@@ -32,6 +32,7 @@ class ImportedLinkedDartDiagnosticsStore {
   final ImportedLinkedCommitEditComparisonStore comparisonStore;
   RecordStorage get records => comparisonStore.records;
   bool get readBusy => comparisonStore.readBusy;
+  Future<void>? refreshReceipts(String root) => comparisonStore.refresh(root);
   Object acquire() => comparisonStore.acquire();
   void release(Object lease) => comparisonStore.release(lease);
   void requireLease(Object lease) => comparisonStore.requireLease(lease);
