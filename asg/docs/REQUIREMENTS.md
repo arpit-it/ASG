@@ -44332,3 +44332,14 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     When reviewing the answer as a draft, distinguish the historical
     edited file from the latest original. Cancel must preserve the
     approved Plan. Only a fresh save may create an unapproved draft.
+  - F17-MAC-A1 / F20 under #404. [PR #1718](https://github.com/arpit-it/ASG/pull/1718)
+    merged at 76ba1bfc. Linked Flutter import findings now retain
+    their isolated scope through a matching advisory draft review.
+    [Live, CI and recovery evidence](https://github.com/arpit-it/ASG/issues/404#issuecomment-8279038602).
+  - F17-MAC-A1 / #404, in progress. Keep the last readable saved
+    comparison visible on reload failure. Require a successful
+    history read before opening a new copy review. Retire old
+    comparison, picker and destination actions across reloads.
+    Changing a saved comparison or withdrawing Plan approval in
+    another window must prevent an obsolete copy request from
+    starting or writing history. Permit a fresh review after recovery.

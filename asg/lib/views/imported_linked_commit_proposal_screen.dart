@@ -29,6 +29,7 @@ class _ImportedLinkedCommitProposalScreenState
   final _replacement = TextEditingController();
   late String _path, _lastReplacement;
   int _draftRevision = 0;
+
   final _drafts = <String, TextEditingValue>{};
   bool _showSaved = false;
   ImportedLinkedCommitProposalController get c => widget.controller;
@@ -150,18 +151,30 @@ class _ImportedLinkedCommitProposalScreenState
     }
   }
 
-  VoidCallback? _prepareCopyAction(ImportedLinkedCommitProposalRecord saved) {
+  VoidCallback? _currentAction(VoidCallback action) {
     final owner = c;
-    final prepare = widget.onPrepareCopy;
-    if (owner.busy || prepare == null) return null;
+    final revision = owner.operationRevision;
+    if (owner.busy || owner.isDisposed) return null;
     return () {
       if (_showing(owner) &&
           !owner.busy &&
-          identical(owner.saved, saved) &&
-          identical(widget.onPrepareCopy, prepare)) {
-        prepare(saved);
+          revision == owner.operationRevision) {
+        action();
       }
     };
+  }
+
+  VoidCallback? _prepareCopyAction(ImportedLinkedCommitProposalRecord saved) {
+    final owner = c;
+    final prepare = widget.onPrepareCopy;
+    if (!owner.canReviewSavedCopy || prepare == null) return null;
+    return _currentAction(() {
+      if (identical(owner.saved, saved) &&
+          identical(widget.onPrepareCopy, prepare) &&
+          owner.canReviewSavedCopy) {
+        prepare(saved);
+      }
+    });
   }
 
   List<Widget> _history(ImportedLinkedCommitProposalRecord saved) => [
@@ -215,7 +228,7 @@ class _ImportedLinkedCommitProposalScreenState
               ),
               SelectableText('Folder: ${c.root}'),
               OutlinedButton(
-                onPressed: c.busy ? null : c.load,
+                onPressed: _currentAction(owner.load),
                 child: const Text('Reload saved comparison'),
               ),
               if (c.busy) const LinearProgressIndicator(),
@@ -336,13 +349,15 @@ class _ImportedLinkedCommitProposalScreenState
                   child: const Text('Save comparison locally'),
                 ),
                 OutlinedButton(
-                  onPressed: !c.busy && saved != null
-                      ? () => setState(() => _showSaved = true)
+                  onPressed: saved != null
+                      ? _currentAction(() => setState(() => _showSaved = true))
                       : null,
                   child: const Text('Open saved comparison'),
                 ),
                 FilledButton(
-                  onPressed: c.canPreview ? () => _preview(owner) : null,
+                  onPressed: c.canPreview
+                      ? _currentAction(() => _preview(owner))
+                      : null,
                   child: const Text('Preview read-only diff'),
                 ),
                 if (c.stopAction case final stop?)
@@ -351,7 +366,7 @@ class _ImportedLinkedCommitProposalScreenState
                     child: const Text('Stop comparison'),
                   ),
                 OutlinedButton(
-                  onPressed: c.busy ? null : c.load,
+                  onPressed: _currentAction(owner.load),
                   child: const Text('Reload plan and saved comparison'),
                 ),
               ],

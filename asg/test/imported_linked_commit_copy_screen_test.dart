@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import 'package:asg/controllers/imported_linked_commit_copy_controller.dart';
+import 'package:asg/services/imported_linked_commit_copy_store.dart';
 import 'package:asg/views/imported_linked_commit_copy_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'imported_linked_commit_context_test.dart' show planningInspection;
 import 'imported_linked_commit_copy_controller_test.dart' as fixture;
 
 VoidCallback _press(WidgetTester tester, String label) => tester
@@ -36,6 +39,78 @@ Future<fixture.CopyRecords> _records(bool recovery) async {
 }
 
 void main() {
+  for (final action in [
+    'Reload copy inputs and history',
+    'Review original copy',
+    'Choose folder',
+  ]) {
+    testWidgets('failed copy reload retires queued $action', (t) async {
+      await t.binding.setSurfaceSize(const Size(1200, 2600));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final records = await fixture.copyRecords();
+      final before = Map.of(records.values);
+      final host = fixture.CopyHost();
+      final picker = fixture.DeferredCopyPicker();
+      final owner = ImportedLinkedCommitCopyController(
+        root: '/project',
+        inspection: planningInspection(),
+        store: ImportedLinkedCommitCopyStore(records),
+        host: host,
+        picker: picker,
+      );
+      await t.pumpWidget(
+        MaterialApp(home: ImportedLinkedCommitCopyScreen(controller: owner)),
+      );
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), '/copies');
+      await t.pumpAndSettle();
+      final queued = _press(t, action);
+      final history = owner.history;
+      final key = ImportedLinkedCommitCopyStore.key(owner.root);
+      records.values[key] = '{';
+      await owner.load();
+      expect(owner.history, same(history));
+      expect(owner.canReview, isFalse);
+      expect(owner.error, isNotNull);
+      records.values.remove(key);
+
+      // The failure retains the old history. A successful reload restores
+      // the same path and a null draft. Neither revives a queued press.
+      const reload = 'Reload copy inputs and history';
+      if (action == reload) {
+        queued();
+        await t.pumpAndSettle();
+        expect(owner.error, isNotNull);
+      }
+      await t.pumpAndSettle();
+      _press(t, reload)();
+      await t.pumpAndSettle();
+      expect(owner.error, isNull);
+      expect(owner.canReview, isTrue);
+      if (action != reload) {
+        queued();
+        await t.idle();
+        expect(owner.busy, isFalse);
+        expect(owner.draft, isNull);
+      }
+      final field = t.widget<TextField>(find.byType(TextField)).controller!;
+      expect(field.text, '/copies');
+      _press(t, 'Choose folder')();
+      expect(owner.busy, isTrue);
+      picker.gate.complete('/picked');
+      await t.pumpAndSettle();
+      expect(field.text, '/picked');
+      _press(t, 'Review original copy')();
+      await t.pumpAndSettle();
+      expect(owner.draft?.destination, '/picked');
+      expect(owner.canPrepare, isTrue);
+      expect(host.calls, 0);
+      expect(records.values, before);
+      await t.pumpWidget(const SizedBox());
+      await owner.cleanupFuture;
+    });
+  }
+
   for (final recovery in [false, true]) {
     final open = recovery
         ? 'Confirm recovery inspection'

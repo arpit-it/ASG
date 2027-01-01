@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:asg/controllers/imported_linked_commit_copy_controller.dart';
@@ -99,6 +100,68 @@ void main() {
       expect(host.calls, 0);
     },
   );
+
+  for (final revokePlan in [true, false]) {
+    test('a peer ${revokePlan ? "Plan withdrawal" : "comparison replacement"} '
+        'retires copy consent before dispatch', () async {
+      final store = ImportedLinkedCommitCopyStore(reader);
+      final inspection = planningInspection();
+      final selected = store.read(inspection).saved;
+      final owner = ImportedLinkedCommitCopyController(
+        root: root,
+        store: store,
+        host: host,
+        inspection: inspection,
+        expectedHistoryDigest: selected.digest,
+      );
+      addTearDown(() async {
+        owner.dispose();
+        await owner.cleanupFuture;
+      });
+      await owner.load();
+      await owner.review('/copies');
+      expect(owner.canPrepare, isTrue, reason: owner.error);
+      final reviewed = owner.draft!;
+      final historyKey = ImportedLinkedCommitCopyStore.key(root);
+      final key = revokePlan
+          ? ImportedPlanStore.key(root)
+          : ImportedLinkedCommitProposalStore.key(root);
+      final before = writer.getString(key)!;
+      final changed = revokePlan
+          ? jsonEncode({...selected.plan.toJson(), 'approved': false})
+          : linkedPreviewRecord().encode();
+      // The confirmation still sees the old cache. The database must
+      // refuse the write even before this window explicitly reloads.
+      await writer.setString(key, changed);
+      expect(reader.getString(key), before);
+      await owner.prepare(reviewed);
+      expect(owner.error, isNotNull);
+      expect(host.calls, 0);
+      expect(writer.getString(key), changed);
+      final row = StoreRef<String, String>('records').record(historyKey);
+      expect(await row.get(writer.database), isNull);
+      await owner.load();
+      expect(owner.canReview, isFalse);
+      expect(owner.currentProposal, isNull);
+      await writer.setString(key, before);
+      await owner.load();
+      expect(owner.canReview, isTrue, reason: owner.error);
+      expect(owner.canPrepare, isFalse);
+      await owner.review('/copies');
+      final fresh = owner.draft!;
+      expect(fresh.historyDigest, selected.digest);
+      expect(fresh.attemptId, isNot(reviewed.attemptId));
+      await owner.prepare(reviewed);
+      expect(host.calls, 0);
+      expect(await row.get(writer.database), isNull);
+      await owner.prepare(fresh);
+      expect(owner.error, isNull);
+      expect(host.calls, 1);
+      expect(owner.history!.lastPrepared!.request.digest, fresh.digest);
+      expect(await row.get(writer.database), owner.history!.recordJson);
+      expect(writer.getString(key), before);
+    });
+  }
 
   test(
     'corrupt plan blocks review until repaired without discarding history',

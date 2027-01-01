@@ -43054,3 +43054,32 @@ remain open. These observations predate the pending Retry change.
 - Combined local checks passed all 226 selected Flutter tests and
   all 114 workflow policy tests. Changed Dart formatting, analysis
   and the whitespace check passed.
+
+## 1 January 2027 — Saved comparison recovery (#404)
+
+- PR #1718 reviewed at 1e3059daa35dbf84d24937376ee1588c26b9a24c
+  against 5d2dce44192757416acde9838f86e4ed220fb57d. GitHub recorded
+  [COMMENTED 6582705871](https://github.com/arpit-it/ASG/pull/1718#pullrequestreview-6582705871).
+  The local decision was separate. Zero unresolved threads.
+  [CI 53125286470](https://github.com/arpit-it/ASG/actions/runs/53125286470) passed
+  scope 164509438833, focused 164509788694, Flutter 164511482406
+  and Python 164511482403. Protected merge
+  76ba1bfc450482eba8c63548060be7eddf983f2c matched reviewed tree
+  67c7fc6aa8e318589de7e9c971002b323531dc18. Main build
+  [53126001763](https://github.com/arpit-it/ASG/actions/runs/53126001763) passed
+  job 164511663137. The reviewed revision passed both serial
+  Qwen3.8-27B-4bit MLX/Metal cases and four native reload checks.
+  On the merge 54 widget and related cases passed, then two
+  temporary probes verified stale comparison confirmation and
+  fresh recovery. [Evidence](https://github.com/arpit-it/ASG/issues/404#issuecomment-8279038602).
+- Six new widget regressions reproduced old copy, picker, review
+  and reload actions or missing read errors. An early fix also
+  rejected Preview immediately after typing. Tracking the comparison
+  operation separately from typing restored both affected UI tests.
+- Two database cases changed the Plan or saved comparison after
+  review. The obsolete request made zero calls to the recording
+  host and wrote no journal entry. A fresh review after restoration
+  allowed one confirmed attempt. No real copy or inference is
+  performed by these two tests.
+- Combined local validation passed all 187 selected Flutter cases
+  and 114 policy tests. Analysis, whitespace and formatting passed.
