@@ -44445,3 +44445,10 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     explicit draft acceptance and reject stale dialogs. Retire both
     original and proposed folder choices on Plan changes. Keep typed paths
     and historical receipts. Never read source on target selection alone.
+  - F17-MAC-A1 under #404. [PR #1734](https://github.com/arpit-it/ASG/pull/1734)
+    merged at 65bcb1b8d26e75de68c5a60464afa5f4e81c9157. In the joint source and
+    repository-document workflow, discard a folder choice when the saved
+    comparison or copy history changes during selection. Preserve the
+    typed path and last receipt. Keep reload and valid choices available.
+    A covered joint edit screen must neither open the folder chooser from
+    a queued press nor apply a late result. A fresh visible press still works.

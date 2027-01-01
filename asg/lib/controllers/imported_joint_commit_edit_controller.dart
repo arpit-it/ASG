@@ -321,18 +321,35 @@ class ImportedJointCommitEditController extends BaseController {
   }
 
   Future<String?> pickDestination() async {
-    if (!canPick) return null;
+    final selected = _selected;
+    if (!canPick || selected == null) return null;
     final revision = _destinationRevision;
     final generation = ++_generation;
+    bool current() {
+      if (isDisposed || generation != _generation || _stopped) return false;
+      try {
+        store.requireInputs(selected.inputs);
+        _success(generation);
+        return revision == _destinationRevision;
+      } catch (_) {
+        if (!isDisposed && generation == _generation && !_stopped) {
+          _stale = true;
+          _error = 'Saved inputs changed. Reload before choosing a folder. Your typed path is retained.';
+          if (!_busy) update();
+        }
+        return false;
+      }
+    }
+
     _busy = true;
     _stopped = false;
     _error = null;
     update();
     String? picked;
     try {
-      _success(generation);
+      if (!current()) return null;
       picked = await _picker.pick();
-      _success(generation);
+      if (!current()) return null;
       if (picked != null) _stale = _draft != null;
     } catch (_) {
       if (!isDisposed && revision == _destinationRevision) {
@@ -342,12 +359,8 @@ class ImportedJointCommitEditController extends BaseController {
       _busy = false;
       update();
     }
-    return !isDisposed &&
-            generation == _generation &&
-            !_stopped &&
-            revision == _destinationRevision
-        ? picked
-        : null;
+    // A completion listener can refresh a saved input without editing the field.
+    return picked != null && current() ? picked : null;
   }
 
   Future<void> review(

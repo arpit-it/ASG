@@ -31462,3 +31462,11 @@ On the original-copy screen, guard the Plan label and both sides of folder
 selection even before the first copy draft. Keep historical receipts visible
 when the Plan is withdrawn. Check before opening and after returning from
 the proposed-copy picker too. These local checks do not authenticate Git.
+
+## 1 January 2027 — Joint folder selection (#404)
+
+A destination revision tracks form edits only. A sibling can refresh
+the saved comparison or copy history without a parent notification.
+For both joint pickers, check the captured inputs before opening, on
+return and after completion listeners. Retain the typed destination
+and earlier receipt on refusal. Reload before trusting changed inputs.

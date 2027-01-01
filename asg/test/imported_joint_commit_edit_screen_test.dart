@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/controllers/imported_joint_commit_edit_controller.dart';
 import 'package:asg/models/imported_joint_commit_edit_observation.dart';
+import 'package:asg/services/folder_picker.dart';
 import 'package:asg/views/imported_joint_commit_edit_screen.dart';
 
 import 'imported_joint_commit_copy_store_test.dart' show JointCopyRecords;
@@ -75,7 +76,92 @@ void _screenTest(
   });
 }
 
+class _Picker implements FolderPicker {
+  final requests = <Completer<String?>>[];
+  @override
+  bool get supported => true;
+  @override
+  Future<String?> pick() {
+    final request = Completer<String?>();
+    requests.add(request);
+    return request.future;
+  }
+}
+
 void main() {
+  for (final pending in [false, true]) {
+    testWidgets(
+      'covered proposed copy ignores a ${pending ? "pending" : "queued"} folder choice',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1100, 2400));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final (records, joint, plan, parent, copy, store) =
+            await jointEditFixture();
+        final picker = _Picker(),
+            reader = JointRecheckHost(),
+            host = JointEditHost();
+        final c = ImportedJointCommitEditController(
+          root: parent.root,
+          parent: parent,
+          inspection: store.original!.plans.selection.inspection,
+          store: store,
+          host: host,
+          reader: reader,
+          picker: picker,
+        );
+        try {
+          await tester.pumpWidget(
+            MaterialApp(home: ImportedJointCommitEditScreen(controller: c)),
+          );
+          await tester.pumpAndSettle();
+          final field = find.byType(TextField);
+          await tester.enterText(field, '/typed');
+          await tester.pumpAndSettle();
+          final destination = tester.widget<TextField>(field).controller!;
+          final navigator = Navigator.of(tester.element(field));
+          final revision = c.destinationRevision;
+          final before = Map.of(records.values);
+          const choose = 'Choose folder';
+          final press = _action(tester, choose);
+          if (pending) {
+            press();
+            await tester.pump();
+            expect(picker.requests, hasLength(1));
+          }
+          unawaited(
+            navigator.push<void>(
+              MaterialPageRoute(
+                builder: (_) => const Scaffold(body: Text('Other page')),
+              ),
+            ),
+          );
+          if (pending) {
+            picker.requests.single.complete('/hidden');
+          } else {
+            press();
+            expect(picker.requests, isEmpty);
+          }
+          await tester.pumpAndSettle();
+          expect(find.text('Other page'), findsOneWidget);
+          expect(destination.text, '/typed');
+          expect(c.destinationRevision, revision);
+          navigator.pop();
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(choose));
+          picker.requests.last.complete('/fresh');
+          await tester.pumpAndSettle();
+          expect(destination.text, '/fresh');
+          expect([reader.calls, host.calls], [0, 0]);
+          expect(records.values, before);
+        } finally {
+          await tester.pumpWidget(const SizedBox());
+          await c.cleanupFuture;
+          await closeEditFixture(joint, plan, parent, copy);
+        }
+      },
+    );
+  }
+
   for (final answer in [_read, 'Cancel', 'disposed']) {
     _screenTest('dismissed read cannot answer creation ($answer)', (
       tester,
