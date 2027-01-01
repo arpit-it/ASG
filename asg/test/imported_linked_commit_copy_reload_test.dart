@@ -7,6 +7,7 @@ import 'package:asg/controllers/imported_linked_commit_copy_controller.dart';
 import 'package:asg/models/imported_linked_commit_copy_record.dart';
 import 'package:asg/services/imported_linked_commit_copy_store.dart';
 import 'package:asg/services/imported_linked_commit_proposal_store.dart';
+import 'package:asg/services/imported_linked_commit_source_store.dart';
 import 'package:asg/services/studio_database.dart';
 import 'package:asg/services/imported_plan_store.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +20,7 @@ import 'imported_linked_commit_copy_controller_test.dart'
 import 'imported_linked_commit_copy_request_test.dart' show linkedCopyIntent;
 import 'imported_linked_commit_proposal_record_test.dart'
     show linkedPreviewRecord;
+import 'saved_dart_observation_native_test.dart' show nativeRows;
 
 void main() {
   const root = '/project';
@@ -98,6 +100,60 @@ void main() {
       expect(owner.canReview, true);
       expect(owner.draft, isNull);
       expect(host.calls, 0);
+    },
+  );
+
+  test(
+    'copy review sees a repaired original without renewing consent',
+    () async {
+      final store = ImportedLinkedCommitCopyStore(reader);
+      final inspection = planningInspection();
+      final selected = store.read(inspection).saved;
+      final owner = ImportedLinkedCommitCopyController(
+        root: root,
+        store: store,
+        host: host,
+        inspection: inspection,
+        expectedHistoryDigest: selected.digest,
+      );
+      addTearDown(owner.dispose);
+      await owner.load();
+      await owner.review('/copies');
+      expect(owner.canPrepare, isTrue, reason: owner.error);
+      final old = owner.draft!;
+      final db = writer.database;
+      final initial = await nativeRows(db);
+      final key = ImportedLinkedCommitSourceStore.key(root);
+      await StoreRef<String, String>('records').record(key).delete(db);
+      // The source screen in this session already saw the missing original.
+      await ImportedLinkedCommitSourceStore(reader).refresh(root);
+      await owner.load();
+      expect(owner.canReview, isFalse);
+      expect(owner.canPrepare, isFalse);
+      expect(owner.currentProposal, isNull);
+      expect(await nativeRows(db), Map.of(initial)..remove(key));
+
+      await writer.setString(key, initial[key]!);
+      final history = ImportedLinkedCommitCopyController(
+        root: root,
+        store: store,
+        host: CopyHost(),
+      );
+      addTearDown(history.dispose);
+      await history.load();
+      expect(history.error, isNull);
+      expect(history.canReview, isFalse);
+      expect(reader.getString(key), isNull);
+
+      await owner.load();
+      expect(owner.canReview, isTrue, reason: owner.error);
+      expect(owner.canPrepare, isFalse);
+      await owner.review('/copies');
+      expect(owner.canPrepare, isTrue, reason: owner.error);
+      expect(owner.draft!.attemptId, isNot(old.attemptId));
+      await owner.prepare(old);
+      expect(host.calls, 0);
+      expect(await nativeRows(db), initial);
     },
   );
 

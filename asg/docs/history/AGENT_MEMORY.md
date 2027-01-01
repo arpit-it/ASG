@@ -31393,3 +31393,12 @@ clock. For live testing, use the installed SDK settings and
 `ASG_REAL_INFERENCE=true` for the clean case. Run again separately
 with `ASG_LINKED_DIRTY_PLAN=true` added as a Dart define for staged,
 unstaged and untracked changes. Each live run selects one scenario.
+
+## 1 January 2027 — Reload after a peer restores the original (#404)
+
+A source window can observe a missing saved original before a peer
+repairs it. Refreshing only the Plan leaves the missing value in the
+first window. On an explicit comparison review read the original
+together with the Plan. Include the same original in the existing
+copy input transactions. History-only views still read just history.
+Reload must never grant permission to reuse an old preview or copy.

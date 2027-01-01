@@ -43254,3 +43254,24 @@ merged main, a temporary test preserved staged and unstaged changes
 to the same file, the index and an untracked file through an isolated
 Flutter edit, deletion, restoration and review. No untracked file
 entered either output. The full 25-case run belongs to c3b3fd99.
+
+## 1 January 2027 — Interrupted copy reviews and isolated edits (#404)
+
+[Verification and limitations](https://github.com/arpit-it/ASG/issues/404#issuecomment-8283535300)
+cover interruption of input verification and the saved copy recheck.
+The local reviewer accepted the tested revision. GitHub recorded a
+comment. The signed merge matched tree bd98930e87d16a150348090bf761dcebea8acb6c.
+Job IDs below cover scope, selected regressions, Flutter and Python in order.
+
+| PR | Tested head | Fresh review | Passing CI jobs | Merge | Main build |
+| --- | --- | --- | --- | --- | --- |
+| [#1726](https://github.com/arpit-it/ASG/pull/1726) | 86a7dfbef872d0fa112ca7a335d22af8c791ddcb | [COMMENTED](https://github.com/arpit-it/ASG/pull/1726#pullrequestreview-6583984607) | [164595549022, 164595928743, 164596848476, 164596848520](https://github.com/arpit-it/ASG/actions/runs/53152794988) | 9241297325a443d40b23f144e28d3cdf1441718c | [164598495968](https://github.com/arpit-it/ASG/actions/runs/53153715924/job/164598495968) |
+
+The tested tree passed 541 related cases, both offline linked Flutter
+scenarios, 114 selection policy tests and analysis. On the exact PR
+head the existing Qwen3.8-27B-4bit worker on MLX/Metal passed ten
+live source and repair cases and the additional modified repository
+case. Seven installed SDK checks passed. The temporary worker exited
+cleanly. The isolated edits preserved HEAD, the index, staged and
+unstaged content and an untracked file. Remote connection and
+packaged reboot acceptance remain open.

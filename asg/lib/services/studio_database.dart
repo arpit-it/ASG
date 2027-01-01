@@ -747,6 +747,7 @@ class StudioDatabase
   Future<void> refreshLinkedCopy(String root, {required bool includeReview}) =>
       _refreshCopyRows([
         ImportedLinkedCommitCopyStore.key(root),
+        if (includeReview) ImportedLinkedCommitSourceStore.key(root),
         if (includeReview) ImportedLinkedCommitProposalStore.key(root),
         if (includeReview) ImportedPlanStore.key(root),
       ]);
@@ -785,6 +786,7 @@ class StudioDatabase
       _refreshCopyRows([
         ImportedLinkedCommitEditStore.key(root),
         if (includeReview) ImportedLinkedCommitCopyStore.key(root),
+        if (includeReview) ImportedLinkedCommitSourceStore.key(root),
         if (includeReview) ImportedLinkedCommitProposalStore.key(root),
         if (includeReview) ImportedPlanStore.key(root),
       ]);
