@@ -42986,3 +42986,30 @@ remain open. These observations predate the pending Retry change.
   The native case passed offline and in 50s with a verified
   Qwen3.8-27B-4bit MLX/Metal response. Formatting, analysis,
   52 focused Flutter tests and 114 CI policy tests passed.
+
+## 1 January 2027 — Linked SDK consent on macOS (#404)
+
+- PR #1716 passed fresh review of 4f4fcb03cc9451f0593435a7957358a572efd73b
+  against 7a6b52ae. GitHub review 6582400551 was COMMENTED. Local
+  approval was separate and no review threads were unresolved.
+  Run 53118543521 passed scope 164488295955, focused tests 164488597505,
+  Flutter 164489326270 and Python 164489326266. Protected merge
+  f79041d220de918e501c9e16b48980d9e8ed746b matched reviewed tree
+  e550b95738d91f604f10455b06a8e1878a2fa2a6. Main build 53119016667
+  passed in job 164489800410.
+- On 4f4fcb03 all 25 serial live cases in 16 files passed without
+  skips on Qwen3.8-27B-4bit MLX/Metal. Ask reopened 4,212 completion
+  tokens. The strict profiler verified both markers, input refusal,
+  JSON, streaming, disconnect and retry. Seven installed-SDK tests
+  passed including cancellation recovery. See [commands and evidence](https://github.com/arpit-it/ASG/issues/404#issuecomment-8278195036).
+- Reproduced stale Review, Reload, support and folder callbacks that
+  cleared a second SDK review of the same folder. The new widget
+  tests also check fresh controls and typing before a repaint. The
+  Mac workflow now opens the real diagnostics route with the selected
+  comparison. A cancelled SDK read leaves no receipt. A fresh approval
+  produces a matching receipt and the separate analysis can be refused
+  without changing the copies or writing a diagnostic observation.
+  Formatting, Flutter analysis, 111 affected tests and 114 policy
+  checks passed. The installed SDK path also passed with and without
+  live Qwen3.8-27B-4bit inference. The live case included the scratch
+  title check and exact model ID. Packaged acceptance remains open.

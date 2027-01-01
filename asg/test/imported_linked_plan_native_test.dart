@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:asg/controllers/imported_linked_commit_copy_controller.dart';
 import 'package:asg/controllers/imported_linked_commit_edit_comparison_controller.dart';
 import 'package:asg/controllers/imported_linked_commit_edit_controller.dart';
+import 'package:asg/controllers/imported_linked_dart_diagnostics_controller.dart';
 import 'package:asg/models/imported_head_index_observation.dart';
 import 'package:asg/models/imported_index_observation.dart';
 import 'package:asg/models/imported_linked_commit_context.dart';
@@ -30,6 +31,7 @@ import 'package:asg/services/imported_workfile_host_native.dart';
 import 'package:asg/services/project_inspector.dart';
 import 'package:asg/views/imported_linked_commit_edit_comparison_screen.dart';
 import 'package:asg/views/imported_linked_commit_edit_screen.dart';
+import 'package:asg/views/imported_linked_dart_diagnostics_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
@@ -108,9 +110,13 @@ Future<void> _reveal(WidgetTester t, Finder target) async {
   await t.pumpAndSettle();
 }
 
-Future<void> _settleReview(WidgetTester t, bool Function() busy) async {
+Future<void> _settleReview(
+  WidgetTester t,
+  bool Function() busy, {
+  int maxTicks = 1000,
+}) async {
   await t.pump();
-  for (int i = 0; i < 1000 && busy(); i++) {
+  for (int i = 0; i < maxTicks && busy(); i++) {
     await t.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 10)),
     );
@@ -166,6 +172,90 @@ Future<void> _compareCopies(
   expect(owner.result?.selectedMatches, isTrue);
   expect(owner.cleanupUncertain, isFalse);
   expect(t.widget<OutlinedButton>(sdk).onPressed, isNotNull);
+}
+
+Future<void> _reviewSdkRead(
+  WidgetTester t,
+  ImportedLinkedDartDiagnosticsController owner,
+  ImportedLinkedCommitEditComparisonController comparison,
+) async {
+  await _settleReview(t, () => owner.busy);
+  expect(owner.compared, same(comparison.request));
+  expect(owner.observation, same(comparison.result));
+  expect(owner.canPrepareSdkReview, isTrue, reason: owner.error);
+  expect(owner.preparedSdkRequest, isNull);
+  expect(owner.sdkReview, isNull);
+  expect(owner.result, isNull);
+  expect(owner.savedObservation, isNull);
+
+  final installed = Platform.environment['ASG_PUBLISHER_SDK'];
+  // Without an explicitly supplied SDK, exercise only the consent dialog.
+  final folder = installed ?? '/unread/dart-sdk';
+  final field = find.byType(TextField);
+  await _reveal(t, field);
+  await t.enterText(field, folder);
+  await t.pump();
+  String? cancelled;
+  for (final decision in [
+    'Cancel',
+    if (installed != null) 'Allow one SDK review read',
+  ]) {
+    final review = find.text('Review SDK read scope');
+    await _reveal(t, review);
+    await t.tap(review);
+    await _settleReview(t, () => owner.busy);
+    expect(
+      find.text('Read SDK identity and both saved copies?'),
+      findsOneWidget,
+    );
+    final request = owner.preparedSdkRequest!;
+    expect(request.reviewId, isNot(cancelled));
+    expect(request.comparison.digest, owner.compared.digest);
+    expect(
+      request.comparisonObservation.recordJson,
+      owner.observation.recordJson,
+    );
+    expect(find.text('SDK folder: $folder'), findsOneWidget);
+    expect(
+      find.text('Original copy: ${owner.compared.originalCopy}'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Proposed copy: ${owner.compared.proposedCopy}'),
+      findsOneWidget,
+    );
+    expect(find.text('SDK review SHA-256: ${request.digest}'), findsOneWidget);
+    expect(owner.lastSdkReview, isNull);
+    await t.tap(find.text(decision));
+    await _settleReview(t, () => owner.busy, maxTicks: 9500);
+    expect(owner.preparedSdkRequest, isNull);
+    expect(owner.cleanupUncertain, isFalse);
+    if (decision == 'Cancel') {
+      cancelled = request.reviewId;
+      expect(owner.sdkReview, isNull);
+      expect(owner.canDiagnose, isFalse);
+      continue;
+    }
+    expect(owner.sdkReviewCurrent, isTrue, reason: owner.error);
+    expect(owner.sdkReview!.requestDigest, request.digest);
+    expect(owner.sdkReview!.sdk!.root, installed);
+    expect(owner.canDiagnose, isTrue, reason: owner.error);
+    final selected = owner.diagnosticRequest!;
+    expect(selected.replacement, replacement);
+    final analyze = find.text('Review isolated analysis scope');
+    await _reveal(t, analyze);
+    await t.tap(analyze);
+    await t.pumpAndSettle();
+    expect(
+      find.text('Run isolated selected-file diagnostics?'),
+      findsOneWidget,
+    );
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    expect(owner.diagnosticRequest, same(selected));
+  }
+  expect(owner.result, isNull);
+  expect(owner.savedObservation, isNull);
 }
 
 Future<ImportedLinkedCommitEditRecord> _createProposed(
@@ -276,6 +366,7 @@ _createCopies(
   final copyKey = ImportedLinkedCommitCopyStore.key(owner.root);
   ImportedLinkedCommitEditController? editOwner;
   ImportedLinkedCommitEditComparisonController? comparison;
+  ImportedLinkedDartDiagnosticsController? diagnostics;
   try {
     expect(owner.canReview, isTrue, reason: owner.error);
     final field = find.byType(TextField);
@@ -348,11 +439,29 @@ _createCopies(
         )
         .controller;
     await _compareCopies(t, comparison, copies, edits);
+    final sdk = find.text('Review linked SDK read');
+    await _reveal(t, sdk);
+    await t.tap(sdk);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 350));
+    diagnostics = t
+        .widget<ImportedLinkedDartDiagnosticsScreen>(
+          find.byType(ImportedLinkedDartDiagnosticsScreen),
+        )
+        .controller;
+    await _reviewSdkRead(t, diagnostics, comparison);
+    expect(records.getString(copyKey), copies.recordJson);
+    expect(
+      records.getString(ImportedLinkedCommitEditStore.key(owner.root)),
+      edits.recordJson,
+    );
+
     expect(records.getString(key), saved);
     return (copies, edits);
   } finally {
     await t.pumpWidget(const SizedBox());
     await t.runAsync(() async {
+      await diagnostics?.cleanupFuture;
       await comparison?.cleanupFuture;
       await editOwner?.cleanupFuture;
       await owner.cleanupFuture;
@@ -366,7 +475,7 @@ void main() {
   // Keep the opt-in run visible to the serial macOS live test selector.
   const prefix = live ? 'real local Qwen: ' : '';
   testWidgets(
-    '${prefix}linked Git source survives approval, copy, recheck, edit and comparison without changing the original',
+    '${prefix}linked Git source survives approval, copy, recheck, edit, comparison and SDK review without changing the original',
     (t) async {
       late String root, dest;
       late ProjectInspection inspection;
@@ -564,6 +673,6 @@ void main() {
       });
     },
     skip: !Platform.isMacOS,
-    timeout: const Timeout(Duration(minutes: 3)),
+    timeout: const Timeout(Duration(minutes: 5)),
   );
 }

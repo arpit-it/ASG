@@ -31253,3 +31253,12 @@ page mounted through proposed-copy review and comparison. Dispose the
 comparison, edit and copy workers before reopening the database.
 Clear the three shared helper asset futures only at the transition
 from simulated widget time to real native comparisons.
+
+## 1 January 2027 — Linked SDK read after comparison (#404)
+
+PR #1716 merged at f79041d2. Two confirmed SDK reads of one folder
+have distinct observations. Bind the displayed actions to that
+observation and check actual editor text for late change callbacks.
+Keep current folder edits effective between a notification and repaint.
+In the native linked plan test, only ASG_PUBLISHER_SDK enables the
+physical SDK read. The default Mac case cancels before the read.
