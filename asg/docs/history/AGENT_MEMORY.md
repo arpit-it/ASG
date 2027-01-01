@@ -31515,3 +31515,8 @@ from the working folder or grant planning access from historical results.
 
 Use the shared selection rules for both the field and the Review button.
 An empty draft stays quiet. Editing a draft grants no read permission.
+
+## Linked commit drafts (#404)
+
+Use the same full Git ID validator for feedback and review eligibility.
+An empty field stays quiet. Correcting an ID cannot start a source read.

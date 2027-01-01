@@ -537,7 +537,9 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
             controller: _commit,
             enabled: !controller.busy && !controller.confirming,
             onChanged: controller.setCommit,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
+              errorText: controller.commitError,
+              errorMaxLines: 4,
               labelText: 'Explicit full commit ID',
             ),
           ),

@@ -149,6 +149,35 @@ void main() {
     });
   }
 
+  testWidgets('invalid commit drafts explain review limits without reading', (
+    t,
+  ) async {
+    final (c, host) = await mount(t);
+    final field = find.byType(TextField).first;
+    String? error() => t.widget<TextField>(field).decoration!.errorText;
+    for (final id in ['ab12cdef', 'z' * 40, 'A' * 40, '0' * 40, 'a' * 41]) {
+      await t.enterText(field, id);
+      await t.pumpAndSettle();
+      expect(c.canPrepare, isFalse);
+      expect(error(), contains('40 lowercase hexadecimal'));
+      expect(t.widget<TextField>(field).controller!.text, id);
+    }
+    await t.enterText(field, '');
+    await t.pumpAndSettle();
+    expect(error(), isNull);
+    expect(c.canPrepare, isFalse);
+    await t.enterText(field, 'a' * 40);
+    await t.pumpAndSettle();
+    expect(error(), isNull);
+    expect(c.canPrepare, isTrue);
+    expect(c.paths, ['lib/main.dart']);
+    entry(t, source)();
+    await t.pumpAndSettle();
+    answer(t, 'Cancel')();
+    await t.pumpAndSettle();
+    expect(host.calls, 0);
+  });
+
   testWidgets('invalid paths explain disabled review until corrected', (
     t,
   ) async {
