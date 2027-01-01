@@ -100,8 +100,10 @@ import '../models/html/html_approved_preview_observation.dart';
 class StudioDatabase
     implements
         ModelSettingsRecoveryStorage,
+        JointEditHistoryStorage,
         DiagnosticHistoryStorage,
         AskHistoryStorage,
+        JointCopyHistoryStorage,
         ProjectChatHistoryStorage,
         AdvisoryHistoryStorage,
         ImportedPlanHistoryStorage,
@@ -625,6 +627,10 @@ class StudioDatabase
   }
 
   @override
+  Future<void> refreshJointEditHistory(String root) =>
+      _refreshHistory(ImportedJointCommitEditStore.key(root));
+
+  @override
   Future<void> refreshDiagnosticHistory(String key) async {
     if (!key.startsWith(SavedDartObservationStore.prefix) &&
         !key.startsWith(SavedLinkedDartObservationStore.prefix)) {
@@ -632,6 +638,10 @@ class StudioDatabase
     }
     await _refreshHistory(key);
   }
+
+  @override
+  Future<void> refreshJointCopyHistory(String root) =>
+      _refreshHistory(ImportedJointCommitCopyStore.key(root));
 
   @override
   Future<void> refreshAskHistory() => _refreshHistory(AskStore.key);

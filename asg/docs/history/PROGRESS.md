@@ -42733,3 +42733,25 @@ remain open. These observations predate the pending Retry change.
   database through inspection, plan approval, copy, edit and comparison.
   An opt-in Qwen3.8-27B-4bit run verified MLX/Metal and response identity.
   Consent and replacement text are scripted. Packaged acceptance remains open.
+
+## 31 December 2026 — F17-MAC-A1 / #404
+
+- Joint copy journal reload reproduced stale peer state, then passed 126
+  Flutter cases and 114 CI policy tests with clean changed-file analysis.
+  Full existing-repository acceptance remains open.
+- #1701 at 4691a2bb78fd99d529888bc39b35859f462932f3, base c26a931f.
+  [Run 53048796729](https://github.com/arpit-it/ASG/actions/runs/53048796729)
+  passed scope 164265848004, focused 164266266608, Flutter 164267651680
+  and Python 164267651707. Review 6579378074 was COMMENTED with no open
+  threads observed. Merge pending. The linked Git test went from no live
+  selector match to one MLX pass. All 35 changed-file tests passed offline.
+
+- #1702 initial head 1633f60d passed [CI](https://github.com/arpit-it/ASG/actions/runs/53049872779)
+  (scope 164269355272, focused 164269737538, Flutter 164270534855, Python
+  164270534889). Review 6579422335 was COMMENTED. The expanded revision
+  requires fresh checks and review. Locally 367 tests passed with one
+  native recheck opt-in skipped, then all 16 recheck cases passed with it enabled.
+
+## 1 January 2027 — #404 integration through #1701
+
+- #1701 reviewed 4691a2bb78fd99d529888bc39b35859f462932f3 (local approval, GitHub COMMENTED 6579378074). Python runtime fixtures 164267651707, Flutter checks and web build 164267651680, Focused implemented regressions 164266266608, Classify and validate CI scope 164265848004. Verified merged tree at 141ac181e44389ec774ab86a0dbb68da89cf2de3.
