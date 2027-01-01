@@ -21,6 +21,8 @@ class ImportedCommitCopyRecheckStore {
   final RecordStorage records;
   static const runtimeKey = 'studio.runtimeSetup.v1';
   ImportedCommitCopyStore get _copies => ImportedCommitCopyStore(records);
+  Future<void>? refresh(String root) =>
+      _copies.refresh(root, includeReview: false);
   bool get readBusy => _copies.readBusy;
   Object acquire() => _copies.acquire();
   void release(Object token) => _copies.release(token);

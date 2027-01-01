@@ -31108,3 +31108,17 @@ remain open. These observations predate the pending Retry change.
 - Two database sessions reproduced stale linked copy history and an
   obsolete proposal still displayed after reload. Regression tests cover
   peer acknowledgement, replacement, plan repair and disposal.
+
+## 31 December 2026 — linked Flutter recovery (#404)
+
+- F17-MAC-A1. Verified PR #1700 merged at c26a931f1d501bb3fc3e5c74f5228511aa7a4a57.
+  Its tree matched 626282a85bbd469e8a7dd086beabc542d88532d2. Review 6573995947
+  was COMMENTED. Run 52963178518 passed scope 163980777160, focused
+  163981201352, Python 163982479787 and Flutter 163982479823. Main build
+  164155121294 passed. No new approval or merge attributed to this session.
+- Two database sessions reproduced stale copy and edit selections. Reload
+  now refreshes the relevant records before review and retires old requests.
+  The native macOS test uses a disposable linked Flutter repository and one
+  database through inspection, plan approval, copy, edit and comparison.
+  An opt-in Qwen3.8-27B-4bit run verified MLX/Metal and response identity.
+  Consent and replacement text are scripted. Packaged acceptance remains open.
