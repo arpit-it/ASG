@@ -29,6 +29,7 @@ class ImportedLinkedCommitProposalStore {
   }
 
   Future<void>? refreshPlan(String root) =>
+      _source.refresh(root, includePlan: true) ??
       ImportedPlanStore(records).refresh(root);
 
   bool get writable => records is ConditionalRecordStorage;

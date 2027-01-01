@@ -37,9 +37,92 @@ import 'saved_dart_observation_native_test.dart' show nativeRows;
 import 'package:asg/services/advisory_plan_draft_store.dart';
 
 import 'advisory_plan_draft_store_test.dart' show draftFixture;
+import 'imported_plan_test.dart' show PausedPlanRead;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('comparison refresh supports a Plan-only storage adapter', () async {
+    final records = PausedPlanRead();
+    await ImportedLinkedCommitProposalStore(records).refreshPlan('/project');
+    expect(records.reads, 1);
+  });
+
+  test(
+    'comparison reload recovers a repaired original without reviving a preview',
+    () async {
+      final temp = await Directory.systemTemp.createTemp(
+        'asg-proposal-repair-',
+      );
+      addTearDown(() => temp.delete(recursive: true));
+      final db = await databaseFactoryIo.openDatabase('${temp.path}/app.db');
+      addTearDown(db.close);
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final writer = await StudioDatabase.migrate(db, prefs);
+      for (final entry in draftFixture().records.values.entries) {
+        await writer.setString(entry.key, entry.value);
+      }
+      final reader = await StudioDatabase.migrate(db, prefs);
+      final store = ImportedLinkedCommitProposalStore(reader);
+      final inspection = planningInspection();
+      final owner = ImportedLinkedCommitProposalController(
+        inspection: inspection,
+        context: contextWithText('void main() {}\n'),
+        store: store,
+      );
+      addTearDown(owner.dispose);
+      await owner.load();
+      await owner.preview('lib/main.dart', '// saved comparison\n');
+      await owner.save(owner.proposal!);
+      final saved = owner.saved!.encode();
+      await owner.preview('lib/main.dart', '// pending change\n');
+      expect(owner.canSave, isTrue, reason: owner.error);
+      final old = owner.proposal!;
+      final initial = await nativeRows(db);
+      final root = inspection.root;
+      final key = ImportedLinkedCommitSourceStore.key(root);
+      await StoreRef<String, String>('records').record(key).delete(db);
+      // Another view in this session has seen the missing original.
+      await ImportedLinkedCommitSourceStore(reader).refresh(root);
+      await owner.load();
+      expect(owner.canPreview, isFalse);
+      expect(owner.canSave, isFalse);
+      expect(owner.saved!.encode(), saved);
+      expect(await nativeRows(db), Map.of(initial)..remove(key));
+
+      await writer.setString(key, initial[key]!);
+      final history = ImportedLinkedCommitProposalController.history(
+        root: root,
+        store: store,
+      );
+      addTearDown(history.dispose);
+      await history.load();
+      expect(history.saved!.encode(), saved);
+      expect(history.canPreview, isFalse);
+      expect(reader.getString(key), isNull);
+
+      await owner.load();
+      expect(owner.canPreview, isTrue, reason: owner.error);
+      expect(owner.stale, isTrue);
+      expect(owner.canSave, isFalse);
+      await owner.save(old);
+      expect(await nativeRows(db), initial);
+      await owner.preview('lib/main.dart', '// pending change\n');
+      expect(owner.canSave, isTrue, reason: owner.error);
+      final fresh = owner.proposal!;
+      expect(fresh, isNot(same(old)));
+      await owner.save(old);
+      expect(await nativeRows(db), initial);
+      await owner.save(fresh);
+      expect(owner.error, isNull);
+      expect(owner.saved!.encode(), isNot(saved));
+      expect(await nativeRows(db), {
+        ...initial,
+        ImportedLinkedCommitProposalStore.key(root): owner.saved!.encode(),
+      });
+    },
+  );
+
   for (final revoked in [true, false]) {
     test(
       'active comparison preserves newly saved history; approval revoked=$revoked',

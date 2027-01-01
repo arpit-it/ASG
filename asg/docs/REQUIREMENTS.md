@@ -44402,3 +44402,9 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     HEAD, index bytes, separate staged and unstaged content and an
     untracked file across isolated editing, removal, repair and reopen.
     Neither output should contain the untracked file.
+  - F17-MAC-A1 / F20 under #404. [PR #1726](https://github.com/arpit-it/ASG/pull/1726)
+    merged at 92412973. When a peer restores the exact saved original,
+    reload the linked comparison, original copy and proposed copy in
+    the same session. Each needs a fresh review. Old preview and copy
+    actions stay inert. Opening history alone must leave the original
+    untouched. Preserve the Plan-only fallback for other adapters.
