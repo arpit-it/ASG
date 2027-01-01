@@ -31411,3 +31411,10 @@ lease until it settles. It leaves the prior receipt available for
 display. A fresh load must independently verify the journal before
 allowing comparison or recovery. Native review and copy still have
 their own cancellation and cleanup paths.
+
+## 1 January 2027 — Saved comparison reload (#404)
+
+A stopped comparison reload can still finish refreshing storage.
+Keep any acquired lease until that operation returns. Do not pass
+the result to SDK review. A fresh comparison requires a new request
+identity, even when another window restores identical receipt bytes.

@@ -43294,3 +43294,21 @@ single offline skip ran successfully on the PR head alongside both
 live Flutter scenarios. The existing Qwen3.8-27B-4bit checkpoint
 ran on MLX/Metal. Restoring the original did not revive authority
 to use an old preview. Remote repository acceptance remains open.
+
+## 1 January 2027 — Stopping proposed copy reloads (#404)
+
+[Full verification](https://github.com/arpit-it/ASG/issues/404#issuecomment-8283913194)
+covers proposed copy inputs, receipt recovery and comparison access.
+The local reviewer accepted the head. GitHub recorded a comment.
+The signed main tree matched 30f85f8eebef51a5a4bc5e939db90d114115972a.
+Job IDs cover scope, selected regressions, Flutter and Python in order.
+
+| PR | Tested head | Fresh review | Passing CI jobs | Merge | Main build |
+| --- | --- | --- | --- | --- | --- |
+| [#1728](https://github.com/arpit-it/ASG/pull/1728) | 534412bee6ddbc3c800c19458b26f61c96ce3e6e | [COMMENTED](https://github.com/arpit-it/ASG/pull/1728#pullrequestreview-6584085299) | [164603761406, 164604171070, 164605251537, 164605251612](https://github.com/arpit-it/ASG/actions/runs/53155393493) | 5877f4fca6980150d97a5f0b1e524a8f2c3af7b4 | [164605516481](https://github.com/arpit-it/ASG/actions/runs/53155967261/job/164605516481) |
+
+The integrated tree passed analysis, formatting, 475 related tests,
+two offline native repository scenarios and 114 policy checks.
+On the PR head the live advisory and both linked Flutter cases passed
+on MLX/Metal with Qwen3.8-27B-4bit. The worker exited cleanly.
+Remote repository acceptance remains open.

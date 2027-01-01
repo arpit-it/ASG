@@ -90,6 +90,32 @@ void main() {
     expect(host.calls, 0);
   });
 
+  test(
+    'Stop reload during peer restoration cannot revive stale approval',
+    () async {
+      final host = Host();
+      final owner = await open(host);
+      final old = owner.request!;
+      await rows.record(editKey).delete(db);
+      await owner.load();
+      expect(owner.canCompare, isFalse);
+      await writer.setString(editKey, originals[editKey]!);
+      final loading = owner.load();
+      expect(owner.canStop, isTrue);
+      await owner.stop();
+      await loading;
+      expect(owner.request, isNull);
+      expect(owner.canCompare, isFalse);
+      expect(owner.store.readBusy, isFalse);
+      expect(owner.error, contains('stopped'));
+      expect(await rows.record(editKey).get(db), originals[editKey]);
+      await owner.load();
+      expect(owner.request!.comparisonId, isNot(old.comparisonId));
+      expect(owner.canCompare, isTrue);
+      expect((host.calls, host.cancels), (0, 0));
+    },
+  );
+
   for (final (label, key, empty) in [
     (
       'baseline',
