@@ -37,6 +37,7 @@ class ImportedLinkedCommitSourceController extends BaseController {
     String Function()? readId,
   }) : _readId = readId ?? _nonce {
     head.addListener(_headChanged);
+    _cleanupChanges = store.cleanupChanges.listen((_) => update());
     try {
       _history = store.history(root);
       _observation = _history?.latest.observation;
@@ -45,6 +46,7 @@ class ImportedLinkedCommitSourceController extends BaseController {
       _error = 'Saved source history could not be read. Preserve it and reconcile storage before retrying.';
     }
   }
+  late final StreamSubscription<void> _cleanupChanges;
   final String root;
   final ImportedHeadIndexController head;
   final ImportedLinkedCommitSourceStore store;
@@ -695,6 +697,7 @@ class ImportedLinkedCommitSourceController extends BaseController {
     final existing = _cancelFuture;
     if (existing != null) return existing;
     _cancelPending = true;
+    if (_lease case final token?) store.beginCleanup(token);
     final pending = Future<void>.microtask(() async {
       try {
         await host.cancel();
@@ -749,6 +752,8 @@ class ImportedLinkedCommitSourceController extends BaseController {
   void dispose() {
     if (isDisposed) return;
     _retired = true;
+    unawaited(_cleanupChanges.cancel());
+    if (_lease case final token?) store.beginCleanup(token);
     var delivered = false;
     try {
       try {

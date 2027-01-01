@@ -171,6 +171,49 @@ void main() {
     },
   );
 
+  for (final dispose in [false, true]) {
+    test(
+      'peer waits for delayed ${dispose ? 'disposal' : 'Stop'} cleanup',
+      () async {
+        final started = Completer<void>();
+        final cleanup = Completer<void>();
+        host.onRead = started.complete;
+        host.gate = Completer<ImportedLinkedCommitSourceObservation>();
+        if (dispose) {
+          host.onDispose = () => cleanup.future;
+        } else {
+          host.onCancel = () => cleanup.future;
+        }
+        final request = (await first.prepare())!;
+        final pending = first.inspect(request, confirmed: true);
+        await started.future;
+        final other = ImportedLinkedCommitSourceStore(writer);
+        expect(other.readBusy, isFalse);
+        final changes = <bool>[];
+        peer.addListener(() => changes.add(peer.workerBlocked));
+        if (dispose) {
+          first.dispose();
+        } else {
+          unawaited(first.cancel());
+        }
+        try {
+          expect(other.readBusy, isTrue);
+          expect(other.acquire, throwsStateError);
+          await Future<void>.delayed(Duration.zero);
+          expect(changes, contains(true));
+        } finally {
+          cleanup.complete();
+        }
+        await pending;
+        await Future<void>.delayed(Duration.zero);
+        expect(changes.last, isFalse);
+        expect(peer.canPrepare, isTrue);
+        await readSource(peer);
+        expect(peer.observationCurrent, isTrue);
+      },
+    );
+  }
+
   test('peer change during inspection rejects the late result', () async {
     final previous = first.lastObserved;
     final started = Completer<void>();

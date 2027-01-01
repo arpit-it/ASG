@@ -43561,3 +43561,20 @@ Jobs cover scope, focused tests, Flutter and Python.
 | PR | Tested head | Fresh review | Passing CI jobs | Merge | Main build |
 | --- | --- | --- | --- | --- | --- |
 | [#1742](https://github.com/arpit-it/ASG/pull/1742) | 768d6222843ccf017340ce00ed05c3eeee8b1bbb | [COMMENTED](https://github.com/arpit-it/ASG/pull/1742#pullrequestreview-6585756996) | [164718898023, 164719380251, 164720313347, 164720313308](https://github.com/arpit-it/ASG/actions/runs/53191884810) | 01a929b4c2edbef14ec92abb6f887b3b154fbd1c | [164720848319](https://github.com/arpit-it/ASG/actions/runs/53192493636/job/164720848319) |
+
+## 1 January 2027 — Saved target path preservation (#404)
+
+[Evidence](https://github.com/arpit-it/ASG/issues/404#issuecomment-8290036629)
+includes 374 Flutter tests, 114 CI guards and the modified linked checkout
+workflow with Qwen3.8-27B-4bit on MLX/Metal. Signed main matched
+7eeb30fdcde6c3e228294f7211036926bee6befa. Local review accepted the head.
+GitHub recorded a comment. Jobs cover scope, focused tests, Flutter and Python.
+
+| PR | Tested head | Fresh review | Passing CI jobs | Merge | Main build |
+| --- | --- | --- | --- | --- | --- |
+| [#1743](https://github.com/arpit-it/ASG/pull/1743) | c57e9179a818facebafc713f9e7be62be9baa675 | [COMMENTED](https://github.com/arpit-it/ASG/pull/1743#pullrequestreview-6585801170) | [164722552830, 164723007778, 164723923874, 164723923863](https://github.com/arpit-it/ASG/actions/runs/53193028635) | 7d8d9e318b97720daa4ac31970796d960e7e013f | [164724385376](https://github.com/arpit-it/ASG/actions/runs/53193606687/job/164724385376) |
+
+Ten additional local cases checked pending confirmations and retirement.
+Two physical Git repositories with separate databases retained their own
+histories through delayed cleanup and cold reopen. A second snapshot of
+the same open database then reproduced a conflicting read opportunity.

@@ -44493,3 +44493,9 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     merged at 01a929b4c2edbef14ec92abb6f887b3b154fbd1c. When a saved target is
     accepted, update only the commit. Preserve path order, whitespace and
     cursor while keeping the normalized review selection and read consent.
+  - F20-PL1 / #404. [PR #1743](https://github.com/arpit-it/ASG/pull/1743)
+    merged at 7d8d9e318b97720daa4ac31970796d960e7e013f. During Stop or disposal, block new
+    linked source reads across views of one open database until cleanup
+    finishes. Preserve ordinary concurrent peer inspection.
+    Only the owning snapshot and matching token can release a read.
+    Keep independent databases usable.

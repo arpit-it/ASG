@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import 'dart:async';
 import 'dart:convert';
 
 import '../models/public_git_ref_local_source_selection.dart';
@@ -40,6 +41,12 @@ final class ImportedLinkedPlanningSelection {
 }
 
 /// Transactional app fences; shares ownership with all imported source workers.
+// Ordinary peer reads may race. Only pending cleanup excludes new work.
+final class _SourceCleanup {
+  final pending = <Object>{};
+  final changes = StreamController<void>.broadcast();
+}
+
 class ImportedLinkedCommitSourceStore {
   ImportedLinkedCommitSourceStore(this.records);
   final RecordStorage records;
@@ -48,9 +55,48 @@ class ImportedLinkedCommitSourceStore {
       '$prefix${InspectedFolderStore.workspaceId(root)}';
   static const runtimeKey = 'studio.runtimeSetup.v1';
   ImportedCommitCopyStore get _source => ImportedCommitCopyStore(records);
-  bool get readBusy => _source.readBusy;
-  Object acquire() => _source.acquire();
-  void release(Object token) => _source.release(token);
+  static final _cleanups = Expando<_SourceCleanup>();
+  _SourceCleanup get _cleanup {
+    final storage = records;
+    final scope = storage is SourceReadScope
+        ? storage.sourceReadScope
+        : storage;
+    return _cleanups[scope] ??= _SourceCleanup();
+  }
+
+  Stream<void> get cleanupChanges => _cleanup.changes.stream;
+  bool get readBusy => _source.readBusy || _cleanup.pending.isNotEmpty;
+
+  Object acquire() {
+    if (_cleanup.pending.isNotEmpty) {
+      throw StateError('A linked source worker is still stopping.');
+    }
+    return _source.acquire();
+  }
+
+  void beginCleanup(Object token) {
+    try {
+      _source.requireLease(token);
+    } on StateError {
+      // A retired operation cannot register cleanup for a replacement lease.
+      return;
+    }
+    final cleanup = _cleanup;
+    if (cleanup.pending.add(token) && cleanup.pending.length == 1) {
+      cleanup.changes.add(null);
+    }
+  }
+
+  void release(Object token) {
+    final cleanup = _cleanup;
+    if (cleanup.pending.contains(token)) {
+      _source.requireLease(token);
+      cleanup.pending.remove(token);
+      if (cleanup.pending.isEmpty) cleanup.changes.add(null);
+    }
+    _source.release(token);
+  }
+
   void requireLease(Object token) => _source.requireLease(token);
   void requireInputs(Map<String, String?> inputs) =>
       _source.requireInputs(inputs);
