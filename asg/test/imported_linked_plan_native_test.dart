@@ -20,16 +20,16 @@ import 'package:asg/models/imported_workfile_comparison.dart';
 import 'package:asg/models/project_inspection.dart';
 import 'package:asg/services/imported_head_index_host_native.dart';
 import 'package:asg/services/imported_index_host_native.dart';
-import 'package:asg/services/imported_linked_commit_copy_recheck_host_native.dart';
 import 'package:asg/services/imported_linked_commit_copy_store.dart';
 import 'package:asg/services/imported_linked_commit_edit_comparison_host_native.dart';
 import 'package:asg/services/imported_linked_commit_edit_comparison_store.dart';
-import 'package:asg/services/imported_linked_commit_edit_host_native.dart';
 import 'package:asg/services/imported_linked_commit_edit_store.dart';
 import 'package:asg/services/imported_linked_commit_proposal_store.dart';
 import 'package:asg/services/imported_linked_commit_source_host_native.dart';
 import 'package:asg/services/imported_workfile_host_native.dart';
 import 'package:asg/services/project_inspector.dart';
+import 'package:asg/views/imported_linked_commit_edit_comparison_screen.dart';
+import 'package:asg/views/imported_linked_commit_edit_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
@@ -42,6 +42,11 @@ const _manifest =
     'name: fixture\nenvironment:\n  sdk: ">=3.6.0 <4.0.0"\ndependencies:\n  flutter:\n    sdk: flutter\ndev_dependencies:\n  flutter_test:\n    sdk: flutter\n';
 const _titleTest =
     "import 'package:flutter_test/flutter_test.dart';\nimport 'package:fixture/main.dart' as app;\nvoid main(){testWidgets('title',(tester)async{app.main();await tester.pump();expect(find.text('After'),findsOneWidget);});}\n";
+const _baselineFiles = {
+  'pubspec.yaml': _manifest,
+  'test/title_test.dart': _titleTest,
+  'lib/main.dart': original,
+};
 
 // Exercise only the three known fixture files. Flutter writes its own metadata
 // in a scratch project, never in the original, baseline or edited copy.
@@ -50,14 +55,12 @@ Future<void> _stageTitleFixture(
   String copy, {
   required bool edited,
 }) async {
-  final expected = {
-    'pubspec.yaml': _manifest,
-    'test/title_test.dart': _titleTest,
-    'lib/main.dart': edited ? replacement : original,
-  };
-  for (final entry in expected.entries) {
+  for (final entry in _baselineFiles.entries) {
     final bytes = await File('$copy/${entry.key}').readAsBytes();
-    expect(bytes, utf8.encode(entry.value), reason: entry.key);
+    final expected = edited && entry.key == 'lib/main.dart'
+        ? replacement
+        : entry.value;
+    expect(bytes, utf8.encode(expected), reason: entry.key);
     final file = File('${scratch.path}/${entry.key}');
     if (edited && entry.key != 'lib/main.dart') {
       expect(await file.readAsBytes(), bytes, reason: entry.key);
@@ -95,33 +98,192 @@ Future<void> _checkTitle(Directory scratch, {required bool edited}) async {
   }
 }
 
-Future<ImportedLinkedCommitCopyRecord> _createBaseline(
+Future<void> _reveal(WidgetTester t, Finder target) async {
+  await t.scrollUntilVisible(
+    target,
+    200,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await t.ensureVisible(target);
+  await t.pumpAndSettle();
+}
+
+Future<void> _settleReview(WidgetTester t, bool Function() busy) async {
+  await t.pump();
+  for (int i = 0; i < 1000 && busy(); i++) {
+    await t.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+    await t.pump(const Duration(milliseconds: 16));
+  }
+  expect(busy(), false);
+  await t.pumpAndSettle();
+}
+
+Future<void> _compareCopies(
   WidgetTester t,
-  ImportedLinkedCommitCopyController owner,
+  ImportedLinkedCommitEditComparisonController owner,
+  ImportedLinkedCommitCopyRecord copies,
+  ImportedLinkedCommitEditRecord edits,
+) async {
+  await _settleReview(t, () => owner.busy);
+  expect(owner.canCompare, isTrue, reason: owner.error);
+  final selected = owner.request!;
+  expect(selected.copyHistoryDigest, copies.digest);
+  expect(selected.editHistoryDigest, edits.digest);
+  expect(selected.editAttemptId, edits.lastPrepared!.request.attemptId);
+  expect(selected.originalCopy, copies.lastPrepared!.observation!.copyPath);
+  expect(selected.proposedCopy, edits.lastPrepared!.observation!.copyPath);
+  final records = owner.store.records;
+  final compare = find.text('Compare current copies');
+  final sdk = find.widgetWithText(OutlinedButton, 'Review linked SDK read');
+  for (final decision in ['Cancel', 'Allow one comparison read']) {
+    await _reveal(t, compare);
+    expect(t.widget<OutlinedButton>(sdk).onPressed, isNull);
+    expect(owner.lastObserved, isNull);
+    await t.tap(compare);
+    await t.pumpAndSettle();
+    expect(find.text('Read both complete saved copies?'), findsOneWidget);
+    expect(owner.request, same(selected));
+    await t.tap(find.text(decision));
+    await _settleReview(t, () => owner.busy);
+    expect(
+      records.getString(ImportedLinkedCommitCopyStore.key(owner.root)),
+      copies.recordJson,
+    );
+    expect(
+      records.getString(ImportedLinkedCommitEditStore.key(owner.root)),
+      edits.recordJson,
+    );
+    if (decision == 'Cancel') {
+      expect(owner.canCompare, isTrue);
+      expect(owner.result, isNull);
+      expect(owner.lastObserved, isNull);
+    }
+  }
+  expect(owner.resultCurrent, isTrue, reason: owner.error);
+  expect(owner.result?.status.name, 'matching');
+  expect(owner.result?.selectedMatches, isTrue);
+  expect(owner.cleanupUncertain, isFalse);
+  expect(t.widget<OutlinedButton>(sdk).onPressed, isNotNull);
+}
+
+Future<ImportedLinkedCommitEditRecord> _createProposed(
+  WidgetTester t,
+  ImportedLinkedCommitEditController owner,
+  ImportedLinkedCommitCopyRecord copies,
   String destination,
 ) async {
+  final records = owner.store.records;
+  final copyKey = ImportedLinkedCommitCopyStore.key(owner.root);
+  final editKey = ImportedLinkedCommitEditStore.key(owner.root);
+  final proposalKey = ImportedLinkedCommitProposalStore.key(owner.root);
+  final saved = records.getString(proposalKey);
+  final baseline = copies.lastPrepared!.observation!.copyPath!;
+
+  Future<void> settle() async {
+    await _settleReview(t, () => owner.busy);
+    expect(owner.error, isNull);
+  }
+
+  Future<void> unchanged() async {
+    expect(owner.host.lastObservation, isNull);
+    expect(records.getString(copyKey), copies.recordJson);
+    expect(records.getString(editKey), isNull);
+    expect(records.getString(proposalKey), saved);
+    await t.runAsync(() async {
+      expect(await Directory(destination).list().isEmpty, isTrue);
+      for (final folder in [owner.root, baseline]) {
+        for (final entry in _baselineFiles.entries) {
+          final bytes = await File('$folder/${entry.key}').readAsBytes();
+          expect(bytes, utf8.encode(entry.value), reason: entry.key);
+        }
+      }
+    });
+  }
+
+  await settle();
+  expect(owner.expectedCopyDigest, copies.digest);
+  expect(owner.originalCopyPath, baseline);
+  expect(owner.canReview, isTrue, reason: owner.error);
+  final field = find.byType(TextField);
+  await _reveal(t, field);
+  await t.enterText(field, destination);
+  await t.pump();
+  for (final decision in ['Cancel', 'Read original copy']) {
+    final review = find.text('Review proposed copy');
+    await _reveal(t, review);
+    await t.tap(review);
+    await t.pumpAndSettle();
+    expect(find.text('Read the complete original copy?'), findsOneWidget);
+    expect(find.text('Original copy: $baseline'), findsOneWidget);
+    expect(owner.reader.lastObservation, isNull);
+    await t.tap(find.text(decision));
+    await settle();
+    if (decision == 'Cancel') {
+      expect(owner.reader.lastObservation, isNull);
+      expect(owner.draft, isNull);
+      await unchanged();
+    }
+  }
+  expect(owner.canPrepare, isTrue, reason: owner.error);
+  final request = owner.draft!;
+  expect(request.destination, destination);
+  expect(request.copyHistoryDigest, copies.digest);
+  final read = owner.reader.lastObservation;
+  expect(read, isNotNull);
+  for (final decision in ['Cancel', 'Create proposed copy']) {
+    final prepare = find.text('Prepare proposed copy');
+    await _reveal(t, prepare);
+    await t.tap(prepare);
+    await t.pumpAndSettle();
+    expect(find.text('Create isolated proposed copy?'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Destination parent: $destination'),
+      ),
+      findsOneWidget,
+    );
+    expect(records.getString(editKey), isNull);
+    await t.tap(find.text(decision));
+    await settle();
+    expect(owner.reader.lastObservation, same(read));
+    if (decision == 'Cancel') {
+      expect(owner.canPrepare, isTrue);
+      expect(owner.draft, same(request));
+      await unchanged();
+    }
+  }
+  expect(owner.history?.lastPrepared, isNotNull, reason: owner.error);
+  final edits = owner.history!;
+  expect(edits.attempts.single.request.digest, request.digest);
+  expect(records.getString(editKey), edits.recordJson);
+  expect(records.getString(copyKey), copies.recordJson);
+  return edits;
+}
+
+Future<(ImportedLinkedCommitCopyRecord, ImportedLinkedCommitEditRecord)>
+_createCopies(
+  WidgetTester t,
+  ImportedLinkedCommitCopyController owner,
+  String destination, {
+  required bool checkTitle,
+}) async {
   final records = owner.store.records;
   final key = ImportedLinkedCommitProposalStore.key(owner.root);
   final saved = records.getString(key);
   final copyKey = ImportedLinkedCommitCopyStore.key(owner.root);
-  Future<void> reveal(Finder target) async {
-    await t.scrollUntilVisible(
-      target,
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await t.ensureVisible(target);
-    await t.pumpAndSettle();
-  }
-
+  ImportedLinkedCommitEditController? editOwner;
+  ImportedLinkedCommitEditComparisonController? comparison;
   try {
     expect(owner.canReview, isTrue, reason: owner.error);
     final field = find.byType(TextField);
-    await reveal(field);
+    await _reveal(t, field);
     await t.enterText(field, destination);
     await t.pump();
     final review = find.text('Review original copy');
-    await reveal(review);
+    await _reveal(t, review);
     await t.tap(review);
     await settleLinkedCopy(t, owner);
     expect(owner.canPrepare, isTrue, reason: owner.error);
@@ -130,7 +292,7 @@ Future<ImportedLinkedCommitCopyRecord> _createBaseline(
     expect(request.historyDigest, owner.expectedHistoryDigest);
     for (final decision in ['Cancel', 'Create copy']) {
       final prepare = find.text('Prepare original copy');
-      await reveal(prepare);
+      await _reveal(t, prepare);
       await t.tap(prepare);
       await t.pumpAndSettle();
       expect(find.text('Create original commit copy?'), findsOneWidget);
@@ -156,10 +318,45 @@ Future<ImportedLinkedCommitCopyRecord> _createBaseline(
     final copies = owner.history!;
     expect(copies.attempts.single.request.digest, request.digest);
     expect(records.getString(copyKey), copies.recordJson);
-    return copies;
+    final editDestination = '$destination-edited';
+    await t.runAsync(() async {
+      final copy = copies.lastPrepared!.observation!;
+      final scratch = await Directory('$destination-check').create();
+      await _stageTitleFixture(scratch, copy.copyPath!, edited: false);
+      if (checkTitle) await _checkTitle(scratch, edited: false);
+      await Directory(editDestination).create();
+    });
+    final openEdit = find.text('Review a separate linked proposed copy');
+    await _reveal(t, openEdit);
+    await t.tap(openEdit);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 350));
+    editOwner = t
+        .widget<ImportedLinkedCommitEditScreen>(
+          find.byType(ImportedLinkedCommitEditScreen),
+        )
+        .controller;
+    final edits = await _createProposed(t, editOwner, copies, editDestination);
+    final openComparison = find.text('Compare saved linked proposed copy');
+    await _reveal(t, openComparison);
+    await t.tap(openComparison);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 350));
+    comparison = t
+        .widget<ImportedLinkedCommitEditComparisonScreen>(
+          find.byType(ImportedLinkedCommitEditComparisonScreen),
+        )
+        .controller;
+    await _compareCopies(t, comparison, copies, edits);
+    expect(records.getString(key), saved);
+    return (copies, edits);
   } finally {
     await t.pumpWidget(const SizedBox());
-    await t.runAsync(() async => await owner.cleanupFuture);
+    await t.runAsync(() async {
+      await comparison?.cleanupFuture;
+      await editOwner?.cleanupFuture;
+      await owner.cleanupFuture;
+    });
   }
 }
 
@@ -292,52 +489,20 @@ void main() {
         source: native,
         live: live,
       );
-      final copies = await _createBaseline(t, reviewed.copy, dest);
-      // The widget loaded this shared asset on the fake test clock. Reload
-      // it on the real clock used by the native recheck and edit below.
+      final (copies, edits) = await _createCopies(
+        t,
+        reviewed.copy,
+        dest,
+        checkTitle: checkTitle,
+      );
+      // Reopened controllers use the real clock. Discard their three
+      // helper futures cached on the simulated widget clock.
+      rootBundle.evict('tools/imported_linked_commit_edit_comparison.py');
+      rootBundle.evict('tools/imported_linked_commit_copy_recheck.py');
       rootBundle.evict('tools/prepare_self_candidate.py');
       await t.runAsync(() async {
         final copy = copies.lastPrepared!.observation!;
-        final scratch = await Directory('$dest-check').create();
-        await _stageTitleFixture(scratch, copy.copyPath!, edited: false);
-        if (checkTitle) await _checkTitle(scratch, edited: false);
-        final destination = await Directory('$dest-edited').create();
-        final editOwner = ImportedLinkedCommitEditController(
-          root: root,
-          inspection: inspection,
-          expectedCopyDigest: copies.digest,
-          store: ImportedLinkedCommitEditStore(await reviewed.reopen()),
-          reader: NativeImportedLinkedCommitCopyRecheckHost(),
-          host: NativeImportedLinkedCommitEditHost(),
-        );
-        late ImportedLinkedCommitEditRecord edits;
-        try {
-          await editOwner.load();
-          expect(editOwner.canReview, isTrue, reason: editOwner.error);
-          final selection = editOwner.readReview;
-          await editOwner.review(
-            destination.path,
-            readAuthorized: false,
-            expectedReview: selection,
-          );
-          expect(editOwner.draft, isNull);
-          await editOwner.review(
-            destination.path,
-            readAuthorized: true,
-            expectedReview: selection,
-          );
-          expect(editOwner.canPrepare, isTrue, reason: editOwner.error);
-          await editOwner.prepare(editOwner.draft!);
-          expect(
-            editOwner.history?.lastPrepared,
-            isNotNull,
-            reason: editOwner.error,
-          );
-          edits = editOwner.history!;
-        } finally {
-          editOwner.dispose();
-          await editOwner.cleanupFuture;
-        }
+        final scratch = Directory('$dest-check');
         final edited = edits.lastPrepared!.observation!;
         final edit = edits.lastPrepared!.request;
         final copyKey = ImportedLinkedCommitCopyStore.key(root);
