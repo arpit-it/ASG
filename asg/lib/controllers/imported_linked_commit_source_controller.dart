@@ -386,6 +386,8 @@ class ImportedLinkedCommitSourceController extends BaseController {
 
   Future<ImportedLinkedCommitSourceIntent?> prepare() async {
     if (!canPrepare) return null;
+    final headRequest = head.resultRequest;
+    final headObservation = head.observation;
     final generation = ++_generation;
     _selected = null;
     _busy = true;
@@ -395,15 +397,25 @@ class ImportedLinkedCommitSourceController extends BaseController {
     update();
     try {
       _alive(generation);
+      // A peer may have replaced the saved original. Refresh only for a
+      // new review, never to update the inputs of an existing confirmation.
+      final pending = store.refresh(root);
+      if (pending != null) {
+        await pending;
+        _alive(generation);
+      }
       if (!head.observationCurrent ||
-          head.observation?.observed != true ||
-          head.resultRequest == null) {
+          headObservation == null ||
+          !headObservation.observed ||
+          headRequest == null ||
+          !identical(head.resultRequest, headRequest) ||
+          !identical(head.observation, headObservation)) {
         throw StateError('A current linked HEAD observation is required.');
       }
       final selected = store.read(
         root: root,
-        headRequest: head.resultRequest!,
-        headObservation: head.observation!,
+        headRequest: headRequest,
+        headObservation: headObservation,
         commit: _commit,
         paths: _paths,
         readId: _readId(),
