@@ -31434,3 +31434,10 @@ A missing direct config needs the same final path checks as a
 missing linked config. A new entry or a replaced folder makes the
 observation stale. Ask for another read. Leave the new entry alone
 and keep the original review limited to local declared remotes.
+
+## 1 January 2027 — Proposed copy consent after a Plan change (#404)
+
+A sibling Plan refresh can invalidate the selection while an old
+review page is still on screen. Check the selection before showing
+the read dialog and before accepting its answer. Preserve storage
+verification under the lease for changes that the cache has yet to see.

@@ -43348,3 +43348,22 @@ two offline native repository scenarios and 114 policy checks.
 On the PR head the live advisory and both linked Flutter cases passed
 on MLX/Metal with Qwen3.8-27B-4bit. The worker exited cleanly.
 Remote repository acceptance remains open.
+
+## 1 January 2027 — Rechecking absent Git remote configuration (#404)
+
+[Full verification](https://github.com/arpit-it/ASG/issues/404#issuecomment-8284528483)
+covers direct and linked remote reads through the bundled macOS reader.
+The local reviewer accepted the head. GitHub recorded a comment.
+The signed main tree matched b0656d1e958f1629a19d1acd8e1069b3d10d6d1f.
+Job IDs cover scope, selected regressions, Flutter and Python in order.
+
+| PR | Tested head | Fresh review | Passing CI jobs | Merge | Main build |
+| --- | --- | --- | --- | --- | --- |
+| [#1731](https://github.com/arpit-it/ASG/pull/1731) | b3bb926f0d18483a828d3e538352a6b12bdde0f6 | [COMMENTED](https://github.com/arpit-it/ASG/pull/1731#pullrequestreview-6584261170) | [164615522876, 164615865986, 164616677168, 164616681333](https://github.com/arpit-it/ASG/actions/runs/53159155967) | b65f5a30c50dd7c20ec3399906b13f0346f60482 | [164616936358](https://github.com/arpit-it/ASG/actions/runs/53159602853/job/164616936358) |
+
+The integrated tree passed analysis, formatting, 147 Flutter tests,
+55 Python Git fixtures and 114 policy tests. Ten direct and linked
+observations with a disposable repository passed on the PR head.
+An ancestor change may conservatively refuse a read. One early
+transient refusal did not recur in 300 further cases. The reader
+does not establish authenticated access. #404 remains open.
