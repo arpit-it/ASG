@@ -44418,3 +44418,8 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     current selection. Never enable SDK review from a late response.
     A restored receipt still needs a fresh load and comparison.
     Keep prior observations historical and the native worker untouched.
+  - F17-MAC-A1 / F20 under #404. [PR #1729](https://github.com/arpit-it/ASG/pull/1729)
+    merged at 5fbff3bf. Once a sibling view observes a changed,
+    missing or unreadable original, require fresh review before Save,
+    Read or either Prepare even after an exact restoration. An unchanged
+    refresh or a change at another root must keep the review usable.

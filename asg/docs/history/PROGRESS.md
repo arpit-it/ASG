@@ -43312,3 +43312,21 @@ two offline native repository scenarios and 114 policy checks.
 On the PR head the live advisory and both linked Flutter cases passed
 on MLX/Metal with Qwen3.8-27B-4bit. The worker exited cleanly.
 Remote repository acceptance remains open.
+
+## 1 January 2027 — Stopping comparison reloads (#404)
+
+[Full verification](https://github.com/arpit-it/ASG/issues/404#issuecomment-8284121418)
+covers interrupted comparison reads, pending review and SDK access.
+The local reviewer accepted the head. GitHub recorded a comment.
+The signed main tree matched a9d275f73c3896ed51ee2f97a8115f5a77fcb453.
+Job IDs cover scope, selected regressions, Flutter and Python in order.
+
+| PR | Tested head | Fresh review | Passing CI jobs | Merge | Main build |
+| --- | --- | --- | --- | --- | --- |
+| [#1729](https://github.com/arpit-it/ASG/pull/1729) | 309bf64cfe6bac962b28e177b1d54ead37970c25 | [COMMENTED](https://github.com/arpit-it/ASG/pull/1729#pullrequestreview-6584145999) | [164607106700, 164607532258, 164608870869, 164608870874](https://github.com/arpit-it/ASG/actions/runs/53156477346) | 5fbff3bfa27b8f735f755314a3ecfdeffc084a8c | [164609110100](https://github.com/arpit-it/ASG/actions/runs/53157110030/job/164609110100) |
+
+The integrated tree passed analysis, formatting, 479 related tests,
+two offline native repository scenarios and 114 policy checks.
+On the PR head the live advisory and both linked Flutter cases passed
+on MLX/Metal with Qwen3.8-27B-4bit. The worker exited cleanly.
+Remote repository acceptance remains open.

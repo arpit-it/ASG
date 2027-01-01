@@ -31418,3 +31418,12 @@ A stopped comparison reload can still finish refreshing storage.
 Keep any acquired lease until that operation returns. Do not pass
 the result to SDK review. A fresh comparison requires a new request
 identity, even when another window restores identical receipt bytes.
+
+## 1 January 2027 — Reviewing a restored original (#404)
+
+The same session can see a damaged original and a repair between
+two clicks. Track a marker for each reviewed original in that
+database session. Discard it when the session observes a change.
+Keep durable input and lease checks in place. A dispatched worker
+still needs to settle and record its outcome. This does not track
+intermediate changes that no view in this session ever observed.

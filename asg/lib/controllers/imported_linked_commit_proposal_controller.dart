@@ -6,6 +6,7 @@ import '../models/imported_linked_commit_proposal.dart';
 import '../models/imported_linked_commit_proposal_record.dart';
 import '../models/project_inspection.dart';
 import '../services/imported_linked_commit_proposal_store.dart';
+import '../services/record_storage.dart' show LinkedOriginalReview;
 import 'base_controller.dart';
 
 class ImportedLinkedCommitProposalController extends BaseController {
@@ -71,6 +72,7 @@ class ImportedLinkedCommitProposalController extends BaseController {
     update();
   }
 
+  LinkedOriginalReview? _original;
   String? _error;
   ImportedPlan? _plan;
   ImportedLinkedCommitProposal? _proposal;
@@ -121,6 +123,7 @@ class ImportedLinkedCommitProposalController extends BaseController {
       if (_inputs == null || inspection == null || context == null) {
         return false;
       }
+      _original?.requireCurrent();
       store.requireInputs(_inputs!);
       final current = store.read(inspection!, context!);
       return _plan != null &&
@@ -143,6 +146,7 @@ class ImportedLinkedCommitProposalController extends BaseController {
       throw StateError('Linked comparison review is no longer active.');
     }
     if (_lease != null) store.requireLease(_lease!);
+    _original?.requireCurrent();
   }
 
   void invalidateDraft() {
@@ -158,6 +162,7 @@ class ImportedLinkedCommitProposalController extends BaseController {
     _stopped = false;
     _busy = true;
     _ready = false;
+    _original = null;
     _error = null;
     _stale = _proposal != null;
     update();
@@ -190,6 +195,7 @@ class ImportedLinkedCommitProposalController extends BaseController {
         await planRefresh;
         _alive(generation);
       }
+      _original = LinkedOriginalReview.capture(store.records, root);
       final selection = store.read(inspection!, context!);
       if (selection.inputs[ImportedLinkedCommitProposalStore.key(root)] !=
           _savedRaw) {

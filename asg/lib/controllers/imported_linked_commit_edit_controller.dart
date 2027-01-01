@@ -14,6 +14,7 @@ import '../models/imported_linked_commit_proposal_record.dart';
 import '../services/folder_picker.dart';
 import '../services/imported_linked_commit_edit_store.dart';
 import '../services/imported_linked_commit_edit_host.dart';
+import '../services/record_storage.dart' show LinkedOriginalReview;
 import 'base_controller.dart';
 
 enum _EditOperation { reload, review, prepare }
@@ -39,7 +40,8 @@ class ImportedLinkedCommitEditController extends BaseController {
   ImportedLinkedCommitProposalRecord? get currentProposal => _selected?.saved;
   String? get originalCopyPath =>
       _selected?.copyHistory.lastPrepared?.observation?.copyPath;
-  ImportedLinkedCommitEditSelection? get readReview => _selected;
+  ImportedLinkedCommitEditSelection? get readReview =>
+      _original?.current == false ? null : _selected;
   bool get canPick => canReview && _picker.supported;
   final ImportedLinkedCommitEditStore store;
   final ImportedLinkedCommitEditHost host;
@@ -82,6 +84,7 @@ class ImportedLinkedCommitEditController extends BaseController {
       _disposePending = false;
   Future<void>? _cancelFuture, _disposeFuture;
   Future<void>? get cleanupFuture => _disposeFuture ?? _cancelFuture;
+  LinkedOriginalReview? _original;
   String? _error;
   ImportedLinkedCommitEditRecord? get history => _history;
   ImportedLinkedCommitEditRequest? get draft => _draft;
@@ -124,13 +127,14 @@ class ImportedLinkedCommitEditController extends BaseController {
       !isDisposed &&
       !busy &&
       _ready &&
+      (_original?.current ?? true) &&
       host.supported &&
       reader.supported &&
       !cleanupUncertain &&
       !store.readBusy &&
       (_history?.canBegin ?? false);
   bool get stale {
-    if (_stale) return true;
+    if (_stale || _original?.current == false) return true;
     if (_draft == null) return false;
     try {
       store.requireInputs(_selected!.inputs);
@@ -168,6 +172,13 @@ class ImportedLinkedCommitEditController extends BaseController {
     if (_stopped) throw StateError('Copy stopped.');
   }
 
+  // Only admission needs fresh consent. A dispatched worker still has to
+  // settle or journal recovery against its original request.
+  void _requireReview(int generation) {
+    _success(generation);
+    _original?.requireCurrent();
+  }
+
   int _destinationRevision = 0;
 
   void invalidateDraft() {
@@ -185,6 +196,7 @@ class ImportedLinkedCommitEditController extends BaseController {
     final generation = ++_generation;
     _busy = true;
     _ready = false;
+    _original = null;
     _historyVerified = false;
     _selected = null;
     _stopped = false;
@@ -211,10 +223,11 @@ class ImportedLinkedCommitEditController extends BaseController {
       _success(generation);
       verifiedHistory = history.record;
       if (historyOnly) return;
+      _original = LinkedOriginalReview.capture(store.records, root);
       final selected = await store.read(
         inspection!,
         lease: _lease!,
-        alive: () => _success(generation),
+        alive: () => _requireReview(generation),
         expectedCopyDigest: expectedCopyDigest,
       );
       if (selected.saved.root != root ||
@@ -225,10 +238,10 @@ class ImportedLinkedCommitEditController extends BaseController {
       }
       await store.verify(
         selected.inputs,
-        () => _success(generation),
+        () => _requireReview(generation),
         lease: _lease!,
       );
-      _success(generation);
+      _requireReview(generation);
       _selected = selected;
       verifiedHistory = selected.history;
       _ready = true;
@@ -309,12 +322,12 @@ class ImportedLinkedCommitEditController extends BaseController {
     _stale = _draft != null;
     update();
     try {
-      _success(generation);
+      _requireReview(generation);
       store.requireInputs(expectedReview.inputs);
       final selected = await store.read(
         inspection!,
         lease: _lease!,
-        alive: () => _success(generation),
+        alive: () => _requireReview(generation),
         expectedCopyDigest: expectedCopyDigest,
       );
       if (selected.saved.root != root ||
@@ -325,10 +338,10 @@ class ImportedLinkedCommitEditController extends BaseController {
       }
       await store.verify(
         selected.inputs,
-        () => _success(generation),
+        () => _requireReview(generation),
         lease: _lease!,
       );
-      _success(generation);
+      _requireReview(generation);
       final reviewed = ImportedLinkedCommitCopyRecheckRequest.create(
         history: selected.copyHistory,
         python: selected.python,
@@ -337,7 +350,7 @@ class ImportedLinkedCommitEditController extends BaseController {
       if (revision != _destinationRevision) return;
       final observed = await reader.recheck(reviewed);
       if (observed.cleanupUncertain) _cleanupUncertain = true;
-      _success(generation);
+      _requireReview(generation);
       if (!reader.cleanupConfirmed ||
           observed.status != ImportedLinkedCommitCopyRecheckStatus.matching ||
           observed.requestDigest != reviewed.digest) {
@@ -345,10 +358,10 @@ class ImportedLinkedCommitEditController extends BaseController {
       }
       await store.verify(
         selected.inputs,
-        () => _success(generation),
+        () => _requireReview(generation),
         lease: _lease!,
       );
-      _success(generation);
+      _requireReview(generation);
       final request = ImportedLinkedCommitEditRequest.create(
         copyHistory: selected.copyHistory,
         saved: selected.saved,
@@ -360,7 +373,7 @@ class ImportedLinkedCommitEditController extends BaseController {
         attemptId: _attemptId(),
       );
       store.requireInputs(selected.inputs);
-      _success(generation);
+      _requireReview(generation);
       if (revision != _destinationRevision) return;
       _selected = selected;
       _history = selected.history;
@@ -412,7 +425,7 @@ class ImportedLinkedCommitEditController extends BaseController {
     final revision = _destinationRevision;
     // After dispatch the worker must finish or recover against its original request.
     void requireCurrentDestination() {
-      _success(generation);
+      _requireReview(generation);
       if (revision != _destinationRevision) {
         throw StateError('Edit destination changed.');
       }

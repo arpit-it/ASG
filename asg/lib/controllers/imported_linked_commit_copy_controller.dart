@@ -11,6 +11,7 @@ import '../models/imported_linked_commit_proposal_record.dart';
 import '../services/folder_picker.dart';
 import '../services/imported_linked_commit_copy_store.dart';
 import '../services/imported_linked_commit_copy_host.dart';
+import '../services/record_storage.dart' show LinkedOriginalReview;
 import 'base_controller.dart';
 
 enum _CopyOperation { reload, review, prepare }
@@ -74,6 +75,7 @@ class ImportedLinkedCommitCopyController extends BaseController {
       _cleanupFailed = false;
   Future<void>? _cancelFuture, _disposeFuture;
   Future<void>? get cleanupFuture => _disposeFuture ?? _cancelFuture;
+  LinkedOriginalReview? _original;
   String? _error;
   ImportedLinkedCommitCopyRecord? get history => _history;
   ImportedLinkedCommitCopyRequest? get draft => _draft;
@@ -111,11 +113,12 @@ class ImportedLinkedCommitCopyController extends BaseController {
       !isDisposed &&
       !busy &&
       _ready &&
+      (_original?.current ?? true) &&
       host.supported &&
       !store.readBusy &&
       (_history?.canBegin ?? false);
   bool get stale {
-    if (_stale) return true;
+    if (_stale || _original?.current == false) return true;
     if (_draft == null) return false;
     try {
       store.requireInputs(_selected!.inputs);
@@ -156,6 +159,13 @@ class ImportedLinkedCommitCopyController extends BaseController {
     if (_stopped) throw StateError('Copy stopped.');
   }
 
+  // Only admission needs fresh consent. A dispatched worker still has to
+  // settle or journal recovery against its original request.
+  void _requireReview(int generation) {
+    _success(generation);
+    _original?.requireCurrent();
+  }
+
   int _destinationRevision = 0;
 
   void invalidateDraft() {
@@ -173,6 +183,7 @@ class ImportedLinkedCommitCopyController extends BaseController {
     final generation = ++_generation;
     _busy = true;
     _ready = false;
+    _original = null;
     _historyVerified = false;
     _selected = null;
     _stopped = false;
@@ -194,6 +205,7 @@ class ImportedLinkedCommitCopyController extends BaseController {
       _history = history.record;
       _historyVerified = true;
       if (historyOnly) return;
+      _original = LinkedOriginalReview.capture(store.records, root);
       final selected = store.read(inspection!);
       if (selected.saved.root != root ||
           inspection!.root != root ||
@@ -201,8 +213,8 @@ class ImportedLinkedCommitCopyController extends BaseController {
               selected.saved.digest != expectedHistoryDigest)) {
         throw StateError('Selected proposal history changed.');
       }
-      await _verify(selected.inputs, () => _success(generation));
-      _success(generation);
+      await _verify(selected.inputs, () => _requireReview(generation));
+      _requireReview(generation);
       _selected = selected;
       _history = selected.history;
       _ready = true;
@@ -265,7 +277,7 @@ class ImportedLinkedCommitCopyController extends BaseController {
     try {
       _lease = store.acquire();
       update();
-      _success(generation);
+      _requireReview(generation);
       final selected = store.read(inspection!);
       if (selected.saved.root != root ||
           inspection!.root != root ||
@@ -273,15 +285,15 @@ class ImportedLinkedCommitCopyController extends BaseController {
               selected.saved.digest != expectedHistoryDigest)) {
         throw StateError('Selected proposal history changed.');
       }
-      await _verify(selected.inputs, () => _success(generation));
-      _success(generation);
+      await _verify(selected.inputs, () => _requireReview(generation));
+      _requireReview(generation);
       final request = ImportedLinkedCommitCopyRequest.create(
         saved: selected.saved,
         destination: destination,
         attemptId: _attemptId(),
       );
       store.requireInputs(selected.inputs);
-      _success(generation);
+      _requireReview(generation);
       _selected = selected;
       _history = selected.history;
       _draft = request;
@@ -326,12 +338,12 @@ class ImportedLinkedCommitCopyController extends BaseController {
         true; // Consume this exact one-use review before any async dispatch.
     update();
     void requireCurrentPage() {
-      _success(generation);
+      _requireReview(generation);
       if (stillCurrent?.call() == false ||
           destinationRevision != _destinationRevision) {
         throw StateError('Copy review is no longer active.');
       }
-      _success(generation);
+      _requireReview(generation);
     }
 
     ImportedLinkedCommitCopySelection? pending;
@@ -350,7 +362,7 @@ class ImportedLinkedCommitCopyController extends BaseController {
       requireCurrentPage();
       // The page callback may have changed saved inputs after verification.
       store.requireInputs(pending.inputs);
-      _success(generation);
+      _requireReview(generation);
       // A synchronous input read can invalidate even a restored destination.
       if (destinationRevision != _destinationRevision) {
         throw StateError('Copy destination changed.');
