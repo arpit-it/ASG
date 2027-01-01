@@ -43200,3 +43200,37 @@ save was correctly refused, preparing a new review could fail until
 the session was restarted. The saved-answer screen also lost the
 edited-file disclosure. The combined fix checks both recovery and
 cancellation, including a 360-pixel screen and a cold database reopen.
+
+## 1 January 2027 — Linked Plan reload and fresh source review (#404)
+
+The authorized local reviewer accepted the exact head. GitHub recorded
+a comment. The signed merge matched tree cb6e588c91030f4124f38f92cbff953eb92155a2.
+The jobs are scope, focused regressions, Flutter and Python in that order.
+
+| PR | Tested head | Fresh review | Passing CI jobs | Merge | Main builds |
+| --- | --- | --- | --- | --- | --- |
+| [#1724](https://github.com/arpit-it/ASG/pull/1724) | c3b3fd994ac08bf7ca3ab2428b2ba963962551aa | [COMMENTED](https://github.com/arpit-it/ASG/pull/1724#pullrequestreview-6583680911) | [164577207217, 164577660872, 164578677174, 164578677113](https://github.com/arpit-it/ASG/actions/runs/53146936941) | 8ff2492c9bbbd597b24f267ca45232930785eb4e | [164579503142](https://github.com/arpit-it/ASG/actions/runs/53147671149/job/164579503142) |
+
+On the integrated change, 420 tests and 114 CI policy checks passed.
+Omitting the SDK from the opt-in test produced the expected refusal.
+With the installed SDK, ten source and repair cases passed on this
+head using Qwen3.8-27B-4bit on MLX/Metal. Seven SDK cases also passed.
+The isolated Flutter repository used scripted choices and a fixed edit.
+The test reopened historical advice, matched the edited-file evidence,
+preserved the approved Plan on Cancel and saved an unapproved draft.
+
+A second window could replace the saved source and prevent retries
+even after the earlier confirmation was correctly refused. Nine new
+tests cover review, peer replacement before and during a read, repair
+of corrupt history, Stop, disposal and changing the selected inputs.
+
+The full opt-in inference run on c3b3fd99 passed all 25 cases across
+16 test files. The ten cases above are included in that count. Ask
+reopened a 4,212-token response and recovered after Stop. The model
+profile checked the bridge source, response identity, JSON, streaming,
+input refusal, a 4,083-token marker, disconnect and retry. The two
+independent Flutter generation checks passed. In the in-app browser
+the candidate accepted a task and toggled its checkbox. The repaired
+preview added and removed a task after a real analyzer failure.
+The temporary worker exited cleanly. This run does not establish
+packaged app behavior across a physical reboot.

@@ -31368,3 +31368,14 @@ The latest original can differ from the file behind that answer.
 Refresh the saved original when preparing a new review and retain
 the exact selection during a save. Reloading a linked Plan reads
 both its original and Plan together before recognizing approval.
+
+## 1 January 2027 — New linked source reviews after peer changes (#404)
+
+[PR #1724](https://github.com/arpit-it/ASG/pull/1724) merged at 8ff2492c.
+Reloading a linked Plan refreshes the original and Plan together.
+The separate source read screen could still fail three fresh reviews
+even after reopening its controller. A new database session worked.
+Refresh just the original on explicit preparation. Keep confirmation
+bound to its original snapshot and recheck the exact HEAD evidence
+across the asynchronous refresh. A restored history row cannot
+authorize a read. Consent is required for each new review.

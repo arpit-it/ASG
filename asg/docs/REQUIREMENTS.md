@@ -44386,3 +44386,10 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     draft save. Support same-window recovery after a missing or corrupt
     original is restored. Cancel leaves the previous Plan unchanged.
     Live linked verification must exercise diagnostics and draft review.
+  - F17-MAC-A1 / F20 under #404. [PR #1724](https://github.com/arpit-it/ASG/pull/1724)
+    merged at 8ff2492c. When another window changes the saved original,
+    a new explicit source review must recover without restarting ASG.
+    Refresh only the saved original before preparing a new request.
+    Retire consent if HEAD changes during refresh. Stop, cancellation
+    or disposal must leave the last good result intact. Never update
+    the reviewed selection during confirmation or a running read.
