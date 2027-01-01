@@ -384,7 +384,9 @@ class _ImportedLinkedDartDiagnosticsScreenState
               child: const Text('Review observation save'),
             ),
             OutlinedButton(
-              onPressed: c.busy ? null : c.reloadSavedObservation,
+              onPressed: c.busy
+                  ? null
+                  : _entry((owner) => owner.reloadSavedObservation()),
               child: const Text('Reload saved history'),
             ),
             if (c.withdrawSaveAction case final withdraw?)
@@ -394,7 +396,9 @@ class _ImportedLinkedDartDiagnosticsScreenState
               ),
 
             OutlinedButton(
-              onPressed: c.busy || c.cleanupUncertain ? null : c.load,
+              onPressed: c.busy || c.cleanupUncertain
+                  ? null
+                  : _entry((owner) => owner.load()),
               child: const Text('Reload current comparison'),
             ),
             if (c.stopAction case final stop?)

@@ -63,6 +63,38 @@ void main() {
         250,
         scrollable: find.byType(Scrollable).first,
       );
+      for (final label in [
+        'Reload saved history',
+        'Reload current comparison',
+      ]) {
+        final target = find.widgetWithText(OutlinedButton, label);
+        await t.scrollUntilVisible(
+          target,
+          -200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        final reload = t.widget<OutlinedButton>(target).onPressed!;
+        final navigator = Navigator.of(t.element(target));
+        final before = c.savedObservation!;
+        navigator.push(
+          MaterialPageRoute<void>(builder: (_) => const Scaffold()),
+        );
+        await t.pumpAndSettle();
+        reload();
+        await t.pumpAndSettle();
+        expect(identical(c.savedObservation, before), isTrue, reason: label);
+        navigator.pop();
+        await t.pumpAndSettle();
+        t.widget<OutlinedButton>(target).onPressed!();
+        await t.pumpAndSettle();
+        expect(c.savedObservation, isNotNull);
+        expect(c.savedObservation, isNot(same(before)), reason: label);
+      }
+      await t.scrollUntilVisible(
+        find.text('Ask about saved observation'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       final button = find.widgetWithText(
         OutlinedButton,
         'Ask about saved observation',
