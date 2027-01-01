@@ -44481,3 +44481,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     merged at 9e5556a6533f2c86293c7214d3060fc3eb0553d1. Explain missing paths in a
     committed-source selection. Preserve the draft and previous evidence,
     block partial results and require a fresh review after correction.
+  - F20-PL1 / #404. [PR #1740](https://github.com/arpit-it/ASG/pull/1740)
+    merged at b2c90f7bf1af078bd10ef256c29d5f0678906a6c. Explain duplicate, invalid
+    and excess paths before review. Preserve drafts and clear feedback
+    on correction without dispatching a read.

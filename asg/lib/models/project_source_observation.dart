@@ -6,6 +6,8 @@ import 'package:crypto/crypto.dart';
 
 import 'structured_proposal_json.dart';
 
+enum SourcePathIssue { empty, tooMany, invalid, duplicate }
+
 enum ProjectSourceStatus {
   observed,
   invalid,
@@ -70,14 +72,18 @@ final class ProjectSourceObservation {
   };
 
   /// Mirrors the literal ASCII subset of the versioned source helper.
-  static bool validSelection(List<String> paths) {
-    if (paths.isEmpty || paths.length > 4) return false;
+  static bool validSelection(List<String> paths) =>
+      selectionIssue(paths) == null;
+
+  static SourcePathIssue? selectionIssue(List<String> paths) {
+    if (paths.isEmpty) return SourcePathIssue.empty;
+    if (paths.length > 4) return SourcePathIssue.tooMany;
     final component = RegExp(r'^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$');
     for (final value in paths) {
       if (value.isEmpty ||
           value.length > 512 ||
           value.codeUnits.any((c) => c < 32 || c > 126)) {
-        return false;
+        return SourcePathIssue.invalid;
       }
       final parts = value.split('/');
       if (parts.length < 2 ||
@@ -85,10 +91,12 @@ final class ProjectSourceObservation {
           !['lib', 'test'].contains(parts.first) ||
           !parts.last.endsWith('.dart') ||
           parts.any((p) => p == '.' || p == '..' || !component.hasMatch(p))) {
-        return false;
+        return SourcePathIssue.invalid;
       }
     }
-    return paths.map((p) => p.toLowerCase()).toSet().length == paths.length;
+    return paths.map((p) => p.toLowerCase()).toSet().length == paths.length
+        ? null
+        : SourcePathIssue.duplicate;
   }
 
   factory ProjectSourceObservation.unavailable() => ProjectSourceObservation._(

@@ -149,6 +149,40 @@ void main() {
     });
   }
 
+  testWidgets('invalid paths explain disabled review until corrected', (
+    t,
+  ) async {
+    final (c, host) = await mount(t);
+    final field = find.byType(TextField).last;
+    String? error() => t.widget<TextField>(field).decoration!.errorText;
+    for (final (draft, message) in [
+      ('lib/a.dart\nlib/A.dart', 'Remove duplicate paths'),
+      ('lib/a.dart\nlib/a.dart', 'Remove duplicate paths'),
+      (
+        'lib/a.dart\nlib/b.dart\nlib/c.dart\nlib/d.dart\ntest/e.dart',
+        'at most four',
+      ),
+      ('src/main.dart', 'under lib/ or test/'),
+      ('lib/../a.dart', 'under lib/ or test/'),
+    ]) {
+      await t.enterText(field, draft);
+      await t.pumpAndSettle();
+      expect(c.canPrepare, isFalse);
+      expect(error(), contains(message));
+      expect(t.widget<TextField>(field).controller!.text, draft);
+    }
+    await t.enterText(field, '');
+    await t.pumpAndSettle();
+    expect(error(), isNull);
+    expect(c.canPrepare, isFalse);
+    await t.enterText(field, 'lib/a.dart\nlib/b.dart\nlib/c.dart\ntest/d.dart');
+    await t.pumpAndSettle();
+    expect(error(), isNull);
+    expect(c.canPrepare, isTrue);
+    expect(entry(t, source), isNotNull);
+    expect(host.calls, 0);
+  });
+
   testWidgets('missing committed paths require a corrected review', (t) async {
     final (c, host) = await mount(t, observed: true);
     final prior = c.lastObserved!.recordJson;
