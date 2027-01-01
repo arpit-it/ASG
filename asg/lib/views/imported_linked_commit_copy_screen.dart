@@ -325,19 +325,21 @@ class _ImportedLinkedCommitCopyScreenState
       final history = owner.history,
           draft = owner.draft,
           proposal = owner.currentProposal;
-      bool currentField() => _showing(owner) && identical(owner.draft, draft);
+      // Destination edits can leave the draft unchanged, including null.
+      final revision = _fieldRevision;
+      bool currentDraft() => _showing(owner) && identical(owner.draft, draft);
+      bool currentField() => currentDraft() && revision == _fieldRevision;
 
       Future<void> reload() async {
-        if (currentField() && identical(owner.history, history)) {
+        if (currentDraft() && identical(owner.history, history)) {
           await owner.load();
         }
       }
 
       Future<void> pick() async {
         if (!currentField() || !owner.canPick) return;
-        final revision = _fieldRevision;
         final value = await owner.pickDestination();
-        if (value != null && currentField() && revision == _fieldRevision) {
+        if (value != null && currentField()) {
           _destination.text = value;
         }
       }

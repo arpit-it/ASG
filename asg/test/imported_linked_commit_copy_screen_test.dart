@@ -70,6 +70,7 @@ void main() {
           await t.pumpAndSettle();
           if (!recovery) {
             await t.enterText(find.byType(TextField), '/copies');
+            await t.pump();
             await t.tap(find.text('Review original copy'));
             await t.pumpAndSettle();
           }

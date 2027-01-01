@@ -29,6 +29,7 @@ Future<void> _exercise(
   await t.pumpAndSettle();
   Future<void> confirm() async {
     await t.enterText(find.byType(TextField), joint ? '/output' : '/copies');
+    await t.pump();
     for (final label in [
       joint ? 'Review exact destination' : 'Review original copy',
       joint ? 'Confirm original-only copy' : 'Prepare original copy',

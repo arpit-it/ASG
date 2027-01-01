@@ -44289,3 +44289,11 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     require a new read. Preserve the old draft on cancellation, explain
     how to save it against that read and keep approval separate.
     Retire earlier planning and advisory actions after a replacement read.
+  - F17-MAC-A1 / #404. [PR #1713](https://github.com/arpit-it/ASG/pull/1713)
+    merged at 3bc8e7c4. The reopened plan uses fresh evidence and
+    requires a separate approval. Ten live cases passed on 3db58e19.
+  - F17-MAC-A1 / #404, in progress. Follow a saved comparison from
+    the reopened workspace to baseline consent. Cancel must leave
+    the destination empty. Create copy must record one reviewed
+    attempt. Older chooser, review and reload actions must leave
+    newer destination edits and review decisions intact.

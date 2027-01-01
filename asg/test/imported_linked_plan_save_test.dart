@@ -6,11 +6,10 @@ import 'package:asg/controllers/advisory_plan_draft_controller.dart';
 import 'package:asg/controllers/imported_advisory_controller.dart';
 import 'package:asg/controllers/imported_head_index_controller.dart';
 import 'package:asg/controllers/imported_index_controller.dart';
-import 'package:asg/controllers/imported_linked_commit_proposal_controller.dart';
+import 'package:asg/controllers/imported_linked_commit_copy_controller.dart';
 import 'package:asg/controllers/imported_linked_commit_source_controller.dart';
 import 'package:asg/controllers/imported_workfile_controller.dart';
 import 'package:asg/models/imported_linked_commit_context.dart';
-import 'package:asg/models/imported_linked_commit_proposal_record.dart';
 import 'package:asg/models/local_model_config.dart';
 import 'package:asg/models/project_inspection.dart';
 import 'package:asg/services/advisory_plan_draft_store.dart';
@@ -19,6 +18,7 @@ import 'package:asg/services/imported_head_index_host_native.dart';
 import 'package:asg/services/imported_head_index_store.dart';
 import 'package:asg/services/imported_index_host_native.dart';
 import 'package:asg/services/imported_index_store.dart';
+import 'package:asg/services/imported_linked_commit_copy_store.dart';
 import 'package:asg/services/imported_linked_commit_proposal_store.dart';
 import 'package:asg/services/imported_linked_commit_source_host_native.dart';
 import 'package:asg/services/imported_linked_commit_source_store.dart';
@@ -28,9 +28,11 @@ import 'package:asg/services/imported_workfile_store.dart';
 import 'package:asg/services/model_settings_store.dart';
 import 'package:asg/services/studio_database.dart';
 import 'package:asg/views/advisory_plan_draft_screen.dart';
+import 'package:asg/views/imported_linked_commit_copy_screen.dart';
 import 'package:asg/views/imported_linked_commit_proposal_screen.dart';
 import 'package:asg/views/imported_linked_commit_source_panel.dart';
 import 'package:asg/views/imported_plan_screen.dart';
+import 'package:asg/views/imported_project_workspace.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sembast/sembast_io.dart';
@@ -52,9 +54,11 @@ const replacement =
     "import 'package:flutter/widgets.dart';\nvoid main() => runApp(const Text('After', textDirection: TextDirection.ltr));\n";
 void main() {
   testWidgets(
-    'reopened advice requires approval before a linked comparison can be saved and reopened',
+    'reopened advice requires approval and opens only the saved comparison for copy review',
     (t) async {
-      await reviewLinkedPlan(t, planningInspection());
+      final reviewed = await reviewLinkedPlan(t, planningInspection());
+      await t.pumpWidget(const SizedBox());
+      await t.runAsync(() async => await reviewed.copy.cleanupFuture);
     },
   );
 }
@@ -125,9 +129,25 @@ Future<ImportedLinkedCommitSourceController> _readAgain(
   return source;
 }
 
+// Database and process work completes in real time between widget frames.
+Future<void> settleLinkedCopy(
+  WidgetTester t,
+  ImportedLinkedCommitCopyController owner,
+) async {
+  await t.pump();
+  for (int i = 0; i < 1000 && owner.busy; i++) {
+    await t.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+    await t.pump(const Duration(milliseconds: 16));
+  }
+  expect(owner.busy, false, reason: owner.error);
+  await t.pumpAndSettle();
+}
+
 Future<
   ({
-    ImportedLinkedCommitProposalRecord proposal,
+    ImportedLinkedCommitCopyController copy,
     Future<StudioDatabase> Function() reopen,
   })
 >
@@ -432,19 +452,28 @@ reviewLinkedPlan(
   });
   expect(records.getString(key), contains('After'));
   expect(records.getString(key), saved);
-  final history = ImportedLinkedCommitProposalController.history(
-    root: root,
-    store: ImportedLinkedCommitProposalStore(records),
-  );
-  final delivered = <String>[];
   await t.pumpWidget(
     MaterialApp(
-      home: ImportedLinkedCommitProposalScreen(
-        controller: history,
-        onPrepareCopy: (record) => delivered.add(record.encode()),
-      ),
+      home: ImportedProjectWorkspace(inspection: inspection, records: records),
     ),
   );
+  await t.pumpAndSettle();
+  final openSaved = find.text('Open saved linked comparison');
+  await t.scrollUntilVisible(
+    openSaved,
+    200,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await t.ensureVisible(openSaved);
+  await t.pumpAndSettle();
+  await t.tap(openSaved);
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 350));
+  final history = t
+      .widget<ImportedLinkedCommitProposalScreen>(
+        find.byType(ImportedLinkedCommitProposalScreen),
+      )
+      .controller;
   for (int i = 0; i < 100 && history.saved == null; i++) {
     await t.pump(const Duration(milliseconds: 30));
     await t.runAsync(
@@ -453,7 +482,9 @@ reviewLinkedPlan(
   }
   expect(history.saved, isNotNull);
   await t.pumpAndSettle();
-  expect(delivered, isEmpty);
+  final copyKey = ImportedLinkedCommitCopyStore.key(root);
+  expect(records.getString(copyKey), isNull);
+  expect(find.byType(ImportedLinkedCommitCopyScreen), findsNothing);
   final reviewCopy = find.text('Review linked original-baseline copy');
   await t.scrollUntilVisible(
     reviewCopy,
@@ -463,13 +494,25 @@ reviewLinkedPlan(
   await t.ensureVisible(reviewCopy);
   await t.pumpAndSettle();
   await t.tap(reviewCopy);
-  expect(delivered, [saved]);
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 350));
+  final copy = t
+      .widget<ImportedLinkedCommitCopyScreen>(
+        find.byType(ImportedLinkedCommitCopyScreen),
+      )
+      .controller;
+  await settleLinkedCopy(t, copy);
+  expect(copy.error, isNull);
+  expect(copy.expectedHistoryDigest, history.saved!.digest);
+  expect(copy.currentProposal!.encode(), saved);
+  expect(copy.host.lastObservation, isNull);
+  expect(copy.draft, isNull);
+  expect(records.getString(copyKey), isNull);
+  expect(records.getString(key), saved);
   expect(history.saved!.proposal.replacement, replacement);
   expect(history.saved!.context.digest, fresh.digest);
-  final reviewed = history.saved!;
-  await t.pumpWidget(const SizedBox());
   return (
-    proposal: reviewed,
+    copy: copy,
     reopen: () async {
       await db.close();
       await open();

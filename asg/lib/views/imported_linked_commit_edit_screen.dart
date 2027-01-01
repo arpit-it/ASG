@@ -77,16 +77,6 @@ class _ImportedLinkedCommitEditScreenState
     if (_currentRoute(dialog)) Navigator.pop(dialog, allowed);
   }
 
-  Future<void> _pick(
-    ImportedLinkedCommitEditController owner,
-    int revision,
-  ) async {
-    bool current() => _showing(owner) && revision == _destinationRevision;
-    if (!current()) return;
-    final value = await owner.pickDestination();
-    if (current() && value != null) _destination.text = value;
-  }
-
   Future<void> _review(
     ImportedLinkedCommitEditController owner,
     ImportedLinkedCommitEditSelection reviewed,
@@ -381,6 +371,25 @@ class _ImportedLinkedCommitEditScreenState
       final history = owner.history,
           draft = owner.draft,
           proposal = owner.currentProposal;
+
+      // A fresh read can replace the review without changing the destination.
+      bool current() =>
+          _showing(owner) &&
+          revision == _destinationRevision &&
+          identical(owner.readReview, reviewed) &&
+          identical(owner.draft, draft) &&
+          identical(owner.history, history);
+
+      Future<void> pick() async {
+        if (!current()) return;
+        final value = await owner.pickDestination();
+        if (current() && value != null) _destination.text = value;
+      }
+
+      Future<void> reload() async {
+        if (current()) await owner.load();
+      }
+
       return Scaffold(
         appBar: AppBar(
           title: Text(
@@ -443,9 +452,7 @@ class _ImportedLinkedCommitEditScreenState
                 runSpacing: 8,
                 children: [
                   OutlinedButton(
-                    onPressed: owner.canPick
-                        ? () => _pick(owner, revision)
-                        : null,
+                    onPressed: owner.canPick ? pick : null,
                     child: const Text('Choose folder'),
                   ),
                   FilledButton(
@@ -477,7 +484,7 @@ class _ImportedLinkedCommitEditScreenState
               runSpacing: 8,
               children: [
                 OutlinedButton(
-                  onPressed: c.busy ? null : c.load,
+                  onPressed: owner.busy ? null : reload,
                   child: const Text('Reload proposal inputs and history'),
                 ),
                 if (c.stopAction case final stop?)
