@@ -31441,3 +31441,13 @@ A sibling Plan refresh can invalidate the selection while an old
 review page is still on screen. Check the selection before showing
 the read dialog and before accepting its answer. Preserve storage
 verification under the lease for changes that the cache has yet to see.
+
+## 1 January 2027 — Public branch review across windows (#404)
+
+A conditional write can see a peer change that the current cache
+has missed. Retire that review on conflict before refreshing, since
+the earlier bytes might already be back. Reload just the public
+selection and workspace registry together. Leave the other session
+records alone. A reload never asks the provider or authorizes a Save.
+The native database tests use controlled branch replies. They cannot
+establish private repository access.

@@ -59,11 +59,48 @@ class PublicGitRefController extends BaseController {
       _canSave = false,
       _cleanupUncertain = false;
   Future<void>? _stopping;
+  bool _localRead = false;
+  bool _localStopped = false;
+  bool get supportsReload => store.canRefresh;
+  bool get canReload =>
+      supportsReload &&
+      !isDisposed &&
+      !busy &&
+      !confirming &&
+      !cleanupUncertain;
+
+  Future<void> Function()? get reloadAction {
+    if (!canReload) return null;
+    final previous = _generation;
+    return () async {
+      if (previous != _generation || !canReload) return;
+      final generation = ++_generation;
+      _busy = _localRead = true;
+      _canSave = false;
+      _error = null;
+      update();
+      try {
+        if (isDisposed || generation != _generation) return;
+        await store.refresh();
+        if (isDisposed || generation != _generation) return;
+        final saved = store.capture().previous;
+        if (!isDisposed && generation == _generation) _historical = saved;
+      } catch (_) {
+        if (!isDisposed && generation == _generation) {
+          _error = 'Could not reload the saved branch. Check the workspace and try again. Previous history is retained.';
+        }
+      } finally {
+        _busy = _localRead = _localStopped = false;
+        update();
+      }
+    };
+  }
+
   bool get supported => client.supported;
   bool get busy => _busy || _saving;
   bool get confirming => _confirmation != null;
   bool get cleanupUncertain => _cleanupUncertain;
-  bool get stopping => _saveWithdrawn || _stopping != null;
+  bool get stopping => _localStopped || _saveWithdrawn || _stopping != null;
   bool get canSave =>
       _canSave && !busy && !confirming && !_cleanupUncertain && !isDisposed;
   PublicGitRefSelection? get historical => _historical;
@@ -102,6 +139,13 @@ class PublicGitRefController extends BaseController {
       if (isDisposed || generation != _generation || busy || confirming) {
         return null;
       }
+      if (supportsReload &&
+          snapshot.previous?.encode() != _historical?.encode()) {
+        _canSave = false;
+        _error = 'The saved branch changed. Reload saved history before reviewing again.';
+        update();
+        return null;
+      }
       _prepared = snapshot;
       _confirmation = request;
       _error = null;
@@ -132,36 +176,49 @@ class PublicGitRefController extends BaseController {
     _canSave = false;
     _error = null;
     _stopping = null;
+    _localRead = store.canRefresh;
     update();
-    try {
-      if (isDisposed || generation != _generation) return;
+    bool current() => !isDisposed && generation == _generation;
+    bool admitted() {
+      if (!current()) return false;
       store.verify(snapshot);
-      if (isDisposed || generation != _generation) return;
-      // Busy listeners can navigate away before transport starts.
+      if (!current()) return false;
       if (stillCurrent != null) {
-        if (!stillCurrent() || isDisposed || generation != _generation) return;
-        // The page check can change stored inputs without notifying this controller.
+        if (!stillCurrent() || !current()) return false;
+        // Page callbacks can also change the workspace or saved selection.
         store.verify(snapshot);
-        if (isDisposed || generation != _generation) return;
       }
+      return current();
+    }
+
+    try {
+      if (!current()) return;
+      if (_localRead) await store.refresh();
+      if (!admitted()) return;
+      _localRead = false;
       final value = await client.inspect(request);
-      if (isDisposed || generation != _generation) return;
-      store.verify(snapshot);
-      if (isDisposed || generation != _generation) return;
+      if (!current()) return;
       if (value.request.digest != request.digest) throw const FormatException();
+      if (store.canRefresh) {
+        _localRead = true;
+        await store.refresh();
+      }
+      if (!admitted()) return;
       _observation = value;
       _saveReview = snapshot;
       _canSave = true;
     } catch (_) {
       if (!isDisposed && generation == _generation) {
-        _error = 'Public branch review failed or is unavailable. Any previous reading and saved selection remain unchanged.';
-        _settle();
+        _error = _localRead
+            ? 'Could not verify the workspace or saved branch. Reload saved history before reviewing again.'
+            : 'Public branch review failed or is unavailable. Any previous reading and saved selection remain unchanged.';
+        if (!_localRead) _settle();
         update();
       }
     } finally {
       final stopping = _stopping;
       if (stopping != null) await stopping;
-      _busy = false;
+      _busy = _localRead = _localStopped = false;
       _stopping = null;
       update();
     }
@@ -195,6 +252,12 @@ class PublicGitRefController extends BaseController {
     if (isDisposed || !busy || stopping) return;
     _generation++;
     _canSave = false;
+    if (_localRead) {
+      _localStopped = true;
+      _error = 'Local branch check stopped. Previous history is retained.';
+      update();
+      return;
+    }
     if (_saving) {
       // Keep Stop disabled until the pending transaction settles.
       _saveWithdrawn = true;
@@ -261,11 +324,17 @@ class PublicGitRefController extends BaseController {
       // A failed write can be retried only while its original workspace and
       // prior selection are still current. Restoring old bytes grants no retry.
       try {
+        if (store.canRefresh) {
+          await store.refresh();
+          if (!current()) return;
+        }
         store.verify(snapshot);
       } catch (_) {
         if (current()) {
           _canSave = false;
-          _error = 'The workspace or saved selection changed. Reopen the branch review to confirm the saved history.';
+          _error = store.canRefresh
+              ? 'The saved branch or workspace could not be confirmed. Reload saved history and review again.'
+              : 'The workspace or saved selection changed. Reopen the branch review to confirm the saved history.';
         }
         return;
       }

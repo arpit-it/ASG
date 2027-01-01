@@ -111,6 +111,7 @@ class StudioDatabase
         ProjectChatHistoryStorage,
         AdvisoryHistoryStorage,
         ImportedPlanHistoryStorage,
+        PublicBranchHistoryStorage,
         LinkedCommitSourceHistoryStorage,
         LinkedOriginalReviewStorage,
         JointProposalHistoryStorage,
@@ -718,6 +719,12 @@ class StudioDatabase
   }
 
   @override
+  Future<void> refreshPublicBranch(String root) => _refreshCopyRows([
+    PublicGitRefSelectionStore.key(root),
+    InspectedFolderStore.key,
+  ]);
+
+  @override
   Future<void> refreshImportedPlan(String key) async {
     if (!key.startsWith(ImportedPlanStore.prefix)) {
       throw ArgumentError('Expected an imported plan key.');
@@ -890,9 +897,7 @@ class StudioDatabase
     await database.transaction((txn) async {
       for (final entry in expected.entries) {
         if (await _records.record(entry.key).get(txn) != entry.value) {
-          throw StateError(
-            'Saved project changed before promotion. Reopen review.',
-          );
+          throw RecordConflict();
         }
       }
       authorize();

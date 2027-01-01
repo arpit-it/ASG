@@ -43367,3 +43367,28 @@ observations with a disposable repository passed on the PR head.
 An ancestor change may conservatively refuse a read. One early
 transient refusal did not recur in 300 further cases. The reader
 does not establish authenticated access. #404 remains open.
+
+## 1 January 2027 — Recheck the Plan before proposed-copy consent (#404)
+
+[Verification](https://github.com/arpit-it/ASG/issues/404#issuecomment-8284835739) covers the latest proposed-copy dialog.
+Local review accepted the exact head. GitHub recorded a comment.
+All required checks passed and the signed main tree matched 99755b70c0fa9092e5f29e208c87be51112a6c3e.
+The job IDs cover scope, selected regressions, Flutter and Python in that order.
+
+| PR | Tested head | Fresh review | Passing CI jobs | Merge | Main build |
+| --- | --- | --- | --- | --- | --- |
+| [#1732](https://github.com/arpit-it/ASG/pull/1732) | 9815577d4ba8a1ea735fe866fa73a04a16eb7eeb | [COMMENTED](https://github.com/arpit-it/ASG/pull/1732#pullrequestreview-6584324231) | [164619861611, 164620262902, 164621498948, 164621498955](https://github.com/arpit-it/ASG/actions/runs/53160534599) | 4968bbc2300ab5ce6b41216da86f92866f1c2f7f | [164622279001](https://github.com/arpit-it/ASG/actions/runs/53161309304/job/164622279001) |
+
+Five widget cases cover withdrawn and renewed Plans, outstanding
+confirmation, an unseen write and unchanged inputs. Three failures
+reproduced before the fix. The tested tree passed analysis, format,
+496 related tests, two offline workflows and 114 policy cases.
+The published head passed the live saved advisory and two isolated
+Flutter workflows on Qwen3.8-27B-4bit MLX/Metal, seven installed
+SDK checks and 92 public branch cases with controlled transport.
+Only our idle temporary worker was stopped.
+
+On merged main a disposable local database test across four cold
+opens confirmed no implicit connection, no replacement on a branch
+mismatch and a fresh Save for a new tip. The test used fixture HTTP.
+F20 authenticated repository delivery remains open under #404.

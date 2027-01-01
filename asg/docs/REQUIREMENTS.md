@@ -44433,3 +44433,9 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     before opening the original-copy read prompt. Withdrawing or replacing
     the Plan retires this action even if the new text is identical.
     Retain final durable checks and access to verified prior receipts.
+  - F17-MAC-A1 / F20-PR1 under #404. [PR #1732](https://github.com/arpit-it/ASG/pull/1732)
+    merged at 4968bbc2. In progress, recover public branch review after
+    another session replaces a selection or withdraws the workspace.
+    Check both rows before dispatch and after a reply. A rejected Save
+    must stay retired after exact restoration. Reload local history
+    without any provider request and require a fresh review to save again.
