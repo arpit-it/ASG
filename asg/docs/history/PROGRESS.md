@@ -43013,3 +43013,9 @@ remain open. These observations predate the pending Retry change.
   checks passed. The installed SDK path also passed with and without
   live Qwen3.8-27B-4bit inference. The live case included the scratch
   title check and exact model ID. Packaged acceptance remains open.
+- Pre-publication review caught the opposite ordering. An actual edit
+  before the busy frame could leave the old SDK eligible for analysis
+  while saved history reloaded. Both controller and widget tests failed
+  before the fix. Clear the selection during a history-only reload,
+  preserving the busy guard for active operations. All 112 affected
+  tests, 114 policy cases, analysis and changed-file formatting passed.

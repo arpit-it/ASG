@@ -184,10 +184,11 @@ void main() {
           await t.tap(find.text('Include captured Dart support files'));
         case 'folder':
           await t.showKeyboard(field);
-          await owner.reloadSavedObservation();
-          expect(owner.canDiagnose, isTrue);
-          // The visible field can receive a real edit before the next frame.
+          // A real edit may arrive before the busy frame disables the field.
+          final reload = owner.reloadSavedObservation();
+          expect(owner.busy, isTrue);
           t.testTextInput.enterText('/installed/other-sdk');
+          await reload;
       }
       await t.pumpAndSettle();
       expect(owner.sdkReviewCurrent, isFalse);
