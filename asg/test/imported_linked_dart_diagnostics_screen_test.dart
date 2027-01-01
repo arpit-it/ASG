@@ -9,13 +9,18 @@ import 'saved_linked_dart_observation_store_test.dart'
 import 'package:asg/services/saved_linked_dart_observation_store.dart';
 
 import 'package:flutter/material.dart';
+import 'package:asg/controllers/imported_linked_dart_diagnostics_controller.dart';
+
+import 'imported_linked_commit_edit_comparison_observation_test.dart'
+    show receipt, parse;
+
 import 'package:asg/models/imported_linked_dart_diagnostics.dart';
 import 'package:asg/models/saved_linked_dart_observation.dart';
 
 import 'imported_linked_dart_diagnostics_test.dart'
     show reviewData, diagnosticsData, Fixture;
 import 'imported_linked_dart_diagnostics_store_test.dart'
-    show recordsForDiagnosticFixture;
+    show recordsForDiagnosticFixture, storeFor;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/views/imported_linked_dart_diagnostics_screen.dart';
@@ -667,6 +672,71 @@ void main() {
       await t.pumpAndSettle();
     },
   );
+
+  for (final scenario in ['same comparison', 'other edit', 'other receipt']) {
+    testWidgets('saved findings identify their own source for $scenario', (
+      t,
+    ) async {
+      final saved = linkedSavedFixture();
+      final source = saved.request.comparison;
+      final fixture = Fixture(
+        replacement: scenario == 'other edit'
+            ? 'void main() { print(42); }\n'
+            : null,
+      );
+      expect(fixture.compared.selectedPath, source.selectedPath);
+      expect(
+        fixture.compared.afterHash == source.afterHash,
+        scenario != 'other edit',
+      );
+      final records = SavingRecords()
+        ..values.addAll(recordsForDiagnosticFixture(fixture).values);
+      records.values[SavedLinkedDartObservationStore.key(saved.root)] =
+          saved.recordJson;
+      final host = f.Host();
+      final c = ImportedLinkedDartDiagnosticsController(
+        compared: fixture.compared,
+        observation: scenario == 'other receipt'
+            ? parse(
+                receipt(fixture.compared)
+                  ..['recorded_at'] = '2026-11-23T00:00:00.000Z',
+                fixture.compared,
+              )
+            : fixture.observed,
+        store: storeFor(records),
+        host: host,
+      );
+      await t.pumpWidget(
+        MaterialApp(home: ImportedLinkedDartDiagnosticsScreen(controller: c)),
+      );
+      await t.pumpAndSettle();
+      await reveal(t, find.text('Saved historical observation'));
+      expect(find.text('Saved file: ${source.selectedPath}'), findsOneWidget);
+      expect(find.text('Source commit: ${source.commit}'), findsOneWidget);
+      expect(
+        find.text('Edited file SHA-256: ${source.afterHash}'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('from a different comparison'),
+        scenario == 'same comparison' ? findsNothing : findsOneWidget,
+      );
+      await reveal(t, find.text('Ask about saved observation'));
+      expect(
+        t
+            .widget<OutlinedButton>(
+              find.widgetWithText(
+                OutlinedButton,
+                'Ask about saved observation',
+              ),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      expect((host.reviews, host.analyses, records.saves), (0, 0, 0));
+      expect(t.takeException(), isNull);
+    });
+  }
 
   testWidgets(
     'saved linked history remains readable without current inputs or restored consent',

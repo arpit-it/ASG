@@ -44254,3 +44254,12 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     Reload saved answer only from the current page and current state.
     Ignore queued actions after a failed or empty refresh. A fresh retry
     must work without sending the question or discarding typed text.
+  - F17-MAC-A1 / #404. [PR #1709](https://github.com/arpit-it/ASG/pull/1709)
+    merged at b6246d19. Both advisory reloads now reject stale actions.
+    All 24 applicable Flutter live cases passed on that exact merge.
+    See the [F17-MAC-I1 matrix](https://github.com/arpit-it/ASG/issues/404#issuecomment-8274705511).
+  - F20-DA1 and F17-MAC-A1 / #404, in progress. Identify the saved
+    diagnostic file, original commit and edited bytes before asking
+    about historical findings. Warn when the comparison request or
+    receipt differs from the displayed comparison. Keep historical
+    access, cancellation and explicit sharing consent intact.

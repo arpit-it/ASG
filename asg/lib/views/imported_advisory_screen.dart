@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../controllers/imported_advisory_controller.dart';
 import '../controllers/advisory_plan_draft_controller.dart';
 import 'advisory_plan_draft_screen.dart';
+import 'saved_diagnostic_source.dart';
 import '../models/imported_advisory_request.dart';
 import '../models/saved_diagnostics_advisory_context.dart';
 import '../models/saved_linked_source_advisory_context.dart';
@@ -88,10 +89,13 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
             SelectableText('Requested model: ${request.config.model}'),
             Text('Output budget: ${request.config.chatOutputTokens} tokens'),
             SelectableText('Question: ${request.question}'),
-            if (request.context case SavedDiagnosticsAdvisoryContext diagnostic)
+            if (request.context
+                case SavedDiagnosticsAdvisoryContext diagnostic) ...[
+              SavedDiagnosticSource(saved: diagnostic.saved),
               SelectableText(
                 'Saved observation SHA-256: ${diagnostic.observationDigest}',
               ),
+            ],
             if (request.context
                 case SavedLinkedSourceAdvisoryContext source) ...[
               SelectableText('Historical commit: ${source.commit}'),
@@ -294,6 +298,7 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
               const Text(
                 'Saved diagnostic observation · historical, untrusted',
               ),
+              SavedDiagnosticSource(saved: diagnostic.saved),
               SelectableText(
                 'Observation SHA-256: ${diagnostic.observationDigest}',
               ),

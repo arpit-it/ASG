@@ -31197,3 +31197,11 @@ PR #1708 merged at 9442b463ddb8de2ab469242205966dadb61ce6c9.
 Empty and failed reads can leave the same saved answer visible. Retire
 prior reload callbacks on notification even before the next frame.
 Preserve a fresh retry on the visible page.
+
+## 1 January 2027 — #404 historical diagnostics
+
+PR #1709 merged at b6246d19f8d37efe23dae49ce6bf0f47ecb8c40f.
+History is retained per folder. The current comparison can select the
+same path with a different edit or receipt. Read file identity from the
+saved observation itself throughout diagnostic review and Send consent.
+Keep model inputs and inherited permissions unchanged.
