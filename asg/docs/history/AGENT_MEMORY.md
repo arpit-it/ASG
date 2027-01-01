@@ -31205,3 +31205,11 @@ History is retained per folder. The current comparison can select the
 same path with a different edit or receipt. Read file identity from the
 saved observation itself throughout diagnostic review and Send consent.
 Keep model inputs and inherited permissions unchanged.
+
+## 1 January 2027 — #404 exact plan decisions
+
+PR #1710 merged at f4d1fb6c464e8192c6863c1e014fd249441969e4.
+A model reply can end with spaces or a newline. The stored advisory
+draft preserves that text. Trim manually entered drafts only. The
+store compares the complete saved text and context at approval.
+Keep the failed diagnostic copy separate from the reviewed correction.

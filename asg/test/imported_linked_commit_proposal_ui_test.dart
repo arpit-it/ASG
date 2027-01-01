@@ -462,11 +462,12 @@ void main() {
     t,
   ) async {
     final records = await previewRecords();
-    final answer = draftFixture().answer;
+    final answer = draftFixture(answer: 'Repair the title.  \n').answer;
     records.values[ImportedAdvisoryStore.key('/project')] = answer.encode();
     final drafts = AdvisoryPlanDraftStore(records);
     final selection = await drafts.prepare(planningInspection(), answer, () {});
     final draft = await drafts.save(selection, () {});
+    expect(draft.text, endsWith(answer.answer));
     final before = Map.of(records.values);
     final host = hosts[records]!;
     final calls = host.calls;
@@ -485,6 +486,7 @@ void main() {
     await t.tap(find.text('Approve saved plan'));
     await t.pumpAndSettle();
     expect(plan.canReviewLinkedProposal, true);
+    expect(plan.store.load(plan.root)!.text, draft.text);
     expect(find.byType(ImportedLinkedCommitProposalScreen), findsNothing);
     final review = find.text('Review linked-source comparison');
     await t.scrollUntilVisible(
