@@ -27,6 +27,12 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
   final text = TextEditingController();
   ImportedPlanController get controller => widget.controller;
   bool edited = false;
+
+  // Failed and empty reloads can leave the same plan object in place.
+  int _actionRevision = 0;
+
+  void _retireActions() => _actionRevision++;
+
   VoidCallback? _planAction(
     VoidCallback? action,
     bool Function() eligible, {
@@ -35,10 +41,12 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
     final owner = controller;
     final plan = owner.plan;
     final screen = widget;
+    final revision = _actionRevision;
     if (action == null || !eligible()) return null;
 
     bool current() =>
         mounted &&
+        revision == _actionRevision &&
         identical(widget, screen) &&
         identical(controller, owner) &&
         !owner.isDisposed &&
@@ -75,6 +83,7 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
   @override
   void initState() {
     super.initState();
+    controller.addListener(_retireActions);
     load();
   }
 
@@ -82,7 +91,9 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
   void didUpdateWidget(covariant ImportedPlanScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.controller, controller)) {
+      oldWidget.controller.removeListener(_retireActions);
       oldWidget.controller.dispose();
+      controller.addListener(_retireActions);
       edited = false;
       text.clear();
       load();
@@ -91,6 +102,7 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
 
   @override
   void dispose() {
+    controller.removeListener(_retireActions);
     text.dispose();
     controller.dispose();
     super.dispose();

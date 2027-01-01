@@ -142,8 +142,11 @@ class ImportedPlanController extends BaseController {
     update();
   }
 
-  Future<void> saveDraft(String text) => _save(text, false);
+  Future<void> saveDraft(String text) => _save(text.trim(), false);
+
+  // Approval and withdrawal must preserve even a final newline in saved advice.
   Future<void> decide(bool approved) => _save(plan?.text ?? '', approved);
+
   Future<void> _save(String text, bool approved) async {
     if (isDisposed || busy) return;
     busy = true;
@@ -162,7 +165,7 @@ class ImportedPlanController extends BaseController {
       final saved = await store.save(
         inspection,
         plan,
-        text.trim(),
+        text,
         approved: approved,
         authorize: () {
           if (isDisposed) {

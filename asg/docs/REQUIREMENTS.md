@@ -44263,3 +44263,14 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     about historical findings. Warn when the comparison request or
     receipt differs from the displayed comparison. Keep historical
     access, cancellation and explicit sharing consent intact.
+  - F20-DA1 and F17-MAC-A1 / #404. [PR #1710](https://github.com/arpit-it/ASG/pull/1710)
+    merged at f4d1fb6c. Saved diagnostic review and sharing consent
+    identify the original source and flag comparison differences.
+  - F17-MAC-A1 and F17-MAC-I1 / #404, in progress. Keep a saved
+    advisory draft byte-for-byte identical on approval and withdrawal,
+    including trailing whitespace. Reject a changed plan even if only
+    whitespace differs. Reopen the saved diagnostic, require separate
+    consent for the draft and review, then check a fixed correction
+    in a new isolated copy. Preserve the source and failed copy.
+    After a failed or empty reload, ignore queued Save and Reload
+    actions. Keep local edits and allow a fresh decision.

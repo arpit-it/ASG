@@ -518,6 +518,43 @@ void main() {
       reopened.dispose();
     },
   );
+  test('withdrawal preserves the exact approved text across reload', () async {
+    final c = await create(Records());
+    addTearDown(c.dispose);
+    const text = '  Review title\r\nKeep spacing.  \n';
+    final draft = await c.store.save(finding(), null, text, approved: false);
+    await c.store.save(finding(), draft, text, approved: true);
+    await c.load();
+    expect(c.approved, isTrue);
+
+    await c.decide(false);
+    expect(c.error, isNull);
+    await c.load();
+    expect(c.current, isTrue);
+    expect(c.approved, isFalse);
+    expect(c.plan!.text, text);
+  });
+  test('approval refuses a peer change to trailing whitespace alone', () async {
+    final records = Records();
+    final c = await create(records);
+    addTearDown(c.dispose);
+    await c.saveDraft('  Review title\n');
+    final draft = c.plan!;
+    expect(draft.text, 'Review title');
+    final key = ImportedPlanStore.key(c.root);
+    final replacement = jsonEncode({
+      ...draft.toJson(),
+      'text': 'Review title\n',
+    });
+    records.values[key] = replacement;
+    final writes = records.writes;
+
+    await c.decide(true);
+    expect(c.error, isNotNull);
+    expect(c.approved, isFalse);
+    expect(records.writes, writes);
+    expect(records.values[key], replacement);
+  });
   test(
     'metadata changes, failed writes, corrupt data and invalid drafts',
     () async {

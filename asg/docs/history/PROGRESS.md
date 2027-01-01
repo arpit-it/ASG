@@ -42851,3 +42851,34 @@ remain open. These observations predate the pending Retry change.
   The revised history, advisory and consent screens passed analysis
   and 157 focused tests, including another edit at the same path,
   another receipt for the same request and cancellation at 360 px.
+
+## 1 January 2027 — #404 saved finding to plan approval
+
+- #1710 reviewed 3646367543570cf78d7c37392c2b4346e6cb59e5 against
+  b6246d19f8d37efe23dae49ce6bf0f47ecb8c40f. Local approval, GitHub
+  COMMENTED 6581593685. Run 53101754471 passed scope 164436087607,
+  focused 164436400976, Flutter 164437741046 and Python 164437741068.
+  Merge f4d1fb6c464e8192c6863c1e014fd249441969e4 matched reviewed tree
+  7ca2aac2df12e5eac5ad8b15557fd8434bc24342. Main build 164438092082
+  passed. See [the isolated diagnostic probe](https://github.com/arpit-it/ASG/issues/404#issuecomment-8275282700).
+- Reproduced a failed approval after a saved answer ended with spaces
+  and a newline. Withdrawal also rewrote the approved text. Keep the
+  exact reviewed bytes for both decisions and preserve the peer check.
+- Four retained Save or Reload callbacks issued an extra write or
+  inspection after failed and empty reloads. Expire those callbacks
+  when the controller changes, even if the saved plan stays identical.
+- Before the screen change, 511 checks passed with 26 opt-in skips.
+  The combined source passed formatting, analysis, 198 focused tests
+  and the portable saved diagnostic approval case. On macOS, all
+  eight original SDK chains and both live workflows passed in 2m29s.
+  Use the installed publisher SDK and ASG_REAL_INFERENCE=true with
+  concurrency one in imported_linked_dart_diagnostics_host_test.dart
+  and imported_linked_plan_native_test.dart. Select the original
+  chain scopes, "real local Qwen saved diagnostic draft" and
+  "real local Qwen: linked Git source". Health, inventory and response
+  identity matched Qwen3.8-27B-4bit on MLX/Metal.
+- The selected-file fixture reopened an undefined identifier, advice,
+  an unapproved draft and finally a clean result on a second copy.
+  The Flutter title fixture failed before the edit and passed afterward.
+  Both use scripted decisions and fixed edits. Packaged repair and
+  whole-project verification remain pending under #404.

@@ -13,6 +13,7 @@ void main() {
   const approved = 'Approved for captured planning context';
   const localEdits = 'Only the saved plan is approved. Your edits are unsaved.';
   final reload = find.widgetWithText(TextButton, 'Reload plan');
+  final save = find.widgetWithText(FilledButton, 'Save draft');
   final field = find.byType(TextField);
 
   for (final draft in [null, 'My local edits', '']) {
@@ -56,6 +57,72 @@ void main() {
         expect(records.writes, writes);
       },
     );
+  }
+
+  for (final failed in [true, false]) {
+    for (final saving in [true, false]) {
+      final action = saving ? 'Save draft' : 'Reload plan';
+      final result = failed ? 'a failed' : 'an empty';
+      testWidgets('$action expires after $result reload', (t) async {
+        final records = Records();
+        var inspections = 0;
+        final owner = await create(
+          records,
+          inspect: (_) async {
+            inspections++;
+            return finding();
+          },
+        );
+        if (failed) {
+          await owner.saveDraft('Approved plan');
+          await owner.decide(true);
+        }
+        await t.pumpWidget(
+          MaterialApp(home: ImportedPlanScreen(controller: owner)),
+        );
+        await t.pumpAndSettle();
+        if (failed) {
+          expect(owner.approved, isTrue);
+        } else {
+          expect(owner.plan, isNull);
+        }
+        await t.enterText(field, 'Local edits');
+        await t.pumpAndSettle();
+        final target = saving ? save : reload;
+        final stale = t.widget<ButtonStyleButton>(target).onPressed!;
+        final previous = owner.plan;
+        final saved = Map.of(records.values);
+        final writes = records.writes;
+        final beforeReload = inspections;
+        if (failed) records.failure = 'Read unavailable';
+        await t.ensureVisible(reload);
+        await t.tap(reload);
+        await t.pumpAndSettle();
+        expect(inspections, beforeReload + 1);
+        expect(owner.plan, same(previous));
+        expect(owner.error != null, failed);
+        records.failure = null;
+        final afterReload = inspections;
+
+        stale();
+        await t.pumpAndSettle();
+        expect(records.writes, writes);
+        expect(inspections, afterReload);
+        expect(records.values, saved);
+        expect(owner.error != null, failed);
+        expect(t.widget<TextField>(field).controller!.text, 'Local edits');
+
+        await t.ensureVisible(target);
+        await t.tap(target);
+        await t.pumpAndSettle();
+        expect(owner.error, isNull);
+        expect(records.writes, writes + (saving ? 1 : 0));
+        expect(inspections, afterReload + 1);
+        expect(owner.approved, saving ? false : previous?.approved ?? false);
+        expect(owner.plan?.text, saving ? 'Local edits' : previous?.text);
+        expect(t.widget<TextField>(field).controller!.text, 'Local edits');
+      });
+    }
   }
 
   testWidgets(

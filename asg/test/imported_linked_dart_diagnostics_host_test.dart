@@ -18,7 +18,9 @@ import 'package:asg/services/approved_source_proposer.dart';
 
 import 'repair_source_edit_fixture.dart';
 import 'initial_request_live_readiness.dart';
-import 'live_model_config.dart' show liveModelId;
+import 'live_model_config.dart' show liveModelId, selectLiveModel;
+import 'advisory_plan_draft_store_test.dart' show draftFixture;
+import 'imported_advisory_test.dart' show AdvisoryProvider;
 import 'planning_conversation_test.dart' as repair_project;
 
 import 'saved_dart_observation_native_test.dart' show nativeRows;
@@ -52,7 +54,14 @@ import 'package:asg/models/imported_linked_head_index_intent.dart';
 import 'package:asg/models/imported_head_index_observation.dart';
 import 'package:asg/services/project_metadata_host_native.dart';
 
-import 'saved_linked_dart_observation_store_test.dart' show SavingRecords;
+import 'saved_linked_dart_observation_store_test.dart'
+    show SavingRecords, linkedSavedFixture;
+
+import 'package:asg/controllers/advisory_plan_draft_controller.dart';
+import 'package:asg/controllers/imported_advisory_controller.dart';
+import 'package:asg/models/saved_diagnostics_advisory_context.dart';
+import 'package:asg/services/imported_advisory_store.dart';
+import 'package:asg/services/saved_diagnostics_advisory_store.dart';
 
 import 'package:asg/services/imported_linked_commit_source_host_native.dart';
 import 'package:asg/services/imported_linked_commit_copy_host_native.dart';
@@ -611,8 +620,138 @@ Future<void> until(bool Function() check) async {
   expect(check(), true);
 }
 
+// An answer can seed a draft, but cannot approve a plan or supply the edit.
+Future<({String answer, String text})> reviewDiagnosticDraft(
+  ImportedAdvisoryController ask,
+  SavedLinkedDartObservation saved, {
+  required String question,
+  required String expectedModel,
+}) async {
+  final context = SavedDiagnosticsAdvisoryContext(saved);
+  final records = ask.store.records;
+  final key = ImportedPlanStore.key(saved.root);
+  final original = records.getString(key);
+  await ask.load();
+  expect(ask.error, isNull);
+  expect(ask.saved, isNull);
+  await ask.ask(question, confirm: (_) async => false);
+  expect(ask.saved, isNull);
+  expect(ImportedAdvisoryStore(records).load(saved.root), isNull);
+  var confirmations = 0;
+  await ask.ask(
+    question,
+    confirm: (request) async {
+      confirmations++;
+      expect(request.contextDigest, context.digest);
+      expect(
+        request.prompt,
+        contains(saved.observation.diagnostics.first.code),
+      );
+      return true;
+    },
+  );
+  expect(confirmations, 1);
+  expect(ask.error, isNull);
+  final answer = ask.saved!;
+  expect(answer.responseModel, expectedModel);
+  expect(answer.contextDigest, context.digest);
+  expect(answer.answer.trim(), isNotEmpty);
+  final draft = AdvisoryPlanDraftController.fromAdvisory(ask);
+  try {
+    await draft.prepare();
+    expect(draft.error, isNull);
+    expect(draft.selection!.source.digest, context.base.digest);
+    expect(draft.selection!.previous!.approved, true);
+    await draft.save(consent: false);
+    expect(draft.selection, isNull);
+    await draft.save(consent: true);
+    expect(draft.saved, isNull);
+    expect(records.getString(key), original);
+    await draft.prepare();
+    await draft.save(consent: true);
+    expect(draft.error, isNull);
+    final plan = draft.saved!;
+    expect(plan.approved, false);
+    expect(plan.text, contains(answer.answer));
+    expect(
+      records.getString(SavedLinkedDartObservationStore.key(saved.root)),
+      saved.recordJson,
+    );
+    return (answer: answer.encode(), text: plan.text);
+  } finally {
+    draft.dispose();
+  }
+}
+
+Future<void> approveDiagnosticDraft(
+  ConditionalRecordStorage records,
+  SavedLinkedDartObservation saved,
+  ({String answer, String text}) draft,
+) async {
+  final context = SavedDiagnosticsAdvisoryContext(saved);
+  final store = ImportedPlanStore(records, capturedLinkedCommit: context.base);
+  final reviewer = ImportedPlanController(
+    saved.root,
+    store,
+    inspection: context.inspection,
+  );
+  try {
+    await reviewer.load();
+    expect(reviewer.current, true);
+    expect(reviewer.plan!.text, draft.text);
+    expect(reviewer.approved, false);
+    await reviewer.decide(true);
+    expect(reviewer.error, isNull);
+    expect(reviewer.approved, true);
+    expect(store.load(saved.root)!.text, draft.text);
+    expect(
+      ImportedAdvisoryStore(records).load(saved.root)!.encode(),
+      draft.answer,
+    );
+    expect(
+      records.getString(SavedLinkedDartObservationStore.key(saved.root)),
+      saved.recordJson,
+    );
+  } finally {
+    reviewer.dispose();
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'saved diagnostic requires separate send, draft and plan decisions',
+    () async {
+      final saved = linkedSavedFixture(status: 'issues');
+      final context = SavedDiagnosticsAdvisoryContext(saved);
+      final records = draftFixture(captured: context.base).records;
+      records.values.remove(ImportedAdvisoryStore.key(saved.root));
+      records.values[SavedLinkedDartObservationStore.key(saved.root)] =
+          saved.recordJson;
+      final provider = AdvisoryProvider()..text = 'Review this fix.  \n';
+      final ask = ImportedAdvisoryController(
+        inspection: context.inspection,
+        context: context,
+        store: SavedDiagnosticsAdvisoryStore(records, saved),
+        createProvider: (_) => provider,
+      );
+      addTearDown(ask.dispose);
+      final draft = await reviewDiagnosticDraft(
+        ask,
+        saved,
+        question: 'Explain the saved finding.',
+        expectedModel: LocalModelConfig.defaultModel,
+      );
+      expect(provider.calls, 1);
+      expect(
+        ImportedAdvisoryStore(records).load(saved.root)!.encode(),
+        draft.answer,
+      );
+      expect(draft.text, endsWith(provider.text));
+      await approveDiagnosticDraft(records, saved, draft);
+    },
+  );
+
   test(
     'fixed workspace program purposes are literal, distinct and bounded',
     () {
@@ -1073,254 +1212,256 @@ void main() {
     f = await sdkFixture();
   });
   tearDown(() async => f.clean());
-  for (final scope in [
-    'selected',
-    'withdrawn',
-    'captured',
-    'peer-withdrawn',
-    'journal-withdrawn',
-    'sdk-journal-withdrawn',
-    'sdk-copy-withdrawn',
-    'head-withdrawn',
-  ]) {
-    Future<void> exerciseChain() async {
-      final withdrawBaseline = scope == 'withdrawn';
-      final captured = scope == 'captured' || scope == 'peer-withdrawn';
-      const python =
-          '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12';
-      final created = await Directory.systemTemp.createTemp('asg-copy-chain-');
-      final base = Directory(await created.resolveSymbolicLinks());
-      addTearDown(() async => base.delete(recursive: true));
-      final root = await Directory('${base.path}/source').create();
-      final common = await Directory('${base.path}/common').create();
-      final metadata = await Directory('${common.path}/worktrees/owned')
-          .create(recursive: true);
-      final sourceBytes = utf8.encode('void main() {}\n');
-      late (String, String) ids;
-      if (captured) {
-        final mainBlob = await looseObject(common, 'blob', sourceBytes);
-        final helperBlob = await looseObject(
-          common,
-          'blob',
-          utf8.encode('const answer = 42;\n'),
-        );
-        final lib = await looseObject(common, 'tree', [
-          ...ascii.encode('100644 helper.dart'),
-          0,
-          ...oidBytes(helperBlob),
-          ...ascii.encode('100644 main.dart'),
-          0,
-          ...oidBytes(mainBlob),
-        ]);
-        final tree = await looseObject(common, 'tree', [
-          ...ascii.encode('40000 lib'),
-          0,
-          ...oidBytes(lib),
-        ]);
-        final commit = await looseObject(
-          common,
-          'commit',
-          ascii.encode(
-            'tree $tree\nauthor Fixture\ncommitter Fixture\n\nowned\n',
-          ),
-        );
-        await Directory('${common.path}/refs/heads').create(recursive: true);
-        await File('${common.path}/refs/heads/main').writeAsString('$commit\n');
-        await File('${common.path}/HEAD')
-            .writeAsString('ref: refs/heads/main\n');
-        ids = (commit, tree);
-      } else {
-        ids = await nativeHeadFixture(common, sourceBytes);
-      }
-      await File('${common.path}/HEAD').rename('${metadata.path}/HEAD');
-      await File('${root.path}/.git')
-          .writeAsString('gitdir: ${metadata.path}\n');
-      await File('${metadata.path}/gitdir')
-          .writeAsString('${root.path}/.git\n');
-      await File('${metadata.path}/commondir').writeAsString('../..\n');
-      final index = nativeIndexFixture();
-      await File('${metadata.path}/index').writeAsBytes(index);
-      await Directory('${root.path}/lib').create();
-      await File('${root.path}/lib/main.dart').writeAsBytes(sourceBytes);
-      final indexRequest = ImportedIndexReadRequest.linked(
-        intent: ImportedLinkedIndexIntent(
-          root: root.path,
-          metadataRoot: metadata.path,
-          python: python,
-        ),
-        readId: 'a' * 32,
+  Future<void> exerciseChain(String scope, {bool liveRepair = false}) async {
+    final withdrawBaseline = scope == 'withdrawn';
+    final captured = scope == 'captured' || scope == 'peer-withdrawn';
+    const python =
+        '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12';
+    final created = await Directory.systemTemp.createTemp('asg-copy-chain-');
+    final base = Directory(await created.resolveSymbolicLinks());
+    addTearDown(() async => base.delete(recursive: true));
+    final root = await Directory('${base.path}/source').create();
+    final common = await Directory('${base.path}/common').create();
+    final metadata = await Directory('${common.path}/worktrees/owned')
+        .create(recursive: true);
+    final sourceBytes = utf8.encode('void main() {}\n');
+    late (String, String) ids;
+    if (captured) {
+      final mainBlob = await looseObject(common, 'blob', sourceBytes);
+      final helperBlob = await looseObject(
+        common,
+        'blob',
+        utf8.encode('const answer = 42;\n'),
       );
-      final indexHost = NativeImportedIndexHost(
-        loadAssets: () async => {
-          for (final name in [
-            'imported_index.py',
-            'git_head_metadata.py',
-            'imported_linked_index.py',
-          ])
-            name: File('tools/$name').readAsStringSync(),
-        },
-      );
-      addTearDown(indexHost.dispose);
-      final indexObservation = await indexHost.inspect(indexRequest);
-      expect(indexObservation.observed, true, reason: indexObservation.reason);
-      expect(indexHost.cleanupConfirmed, true);
-      final workfileRequest = ImportedWorkfileRequest.linked(
-        intent: ImportedLinkedWorkfileIntent(
-          indexRequest: indexRequest,
-          indexObservation: indexObservation,
-          paths: ['lib/main.dart'],
-          comparisonId: 'b' * 32,
+      final lib = await looseObject(common, 'tree', [
+        ...ascii.encode('100644 helper.dart'),
+        0,
+        ...oidBytes(helperBlob),
+        ...ascii.encode('100644 main.dart'),
+        0,
+        ...oidBytes(mainBlob),
+      ]);
+      final tree = await looseObject(common, 'tree', [
+        ...ascii.encode('40000 lib'),
+        0,
+        ...oidBytes(lib),
+      ]);
+      final commit = await looseObject(
+        common,
+        'commit',
+        ascii.encode(
+          'tree $tree\nauthor Fixture\ncommitter Fixture\n\nowned\n',
         ),
       );
-      final workfileHost = NativeImportedWorkfileHost(
-        loadAssets: () async => {
-          for (final name in [
-            'imported_workfile_comparison.py',
-            'imported_index.py',
-            'git_head_metadata.py',
-            'imported_linked_index.py',
-            'imported_linked_workfile_comparison.py',
-          ])
-            name: File('tools/$name').readAsStringSync(),
-        },
-      );
-      addTearDown(workfileHost.dispose);
-      final workfileObservation = await workfileHost.inspect(workfileRequest);
-      expect(
-        workfileObservation.observed,
-        true,
-        reason: workfileObservation.reason,
-      );
-      expect(workfileHost.cleanupConfirmed, true);
-      final acquiredHead = ImportedHeadIndexRequest.linked(
-        intent: ImportedLinkedHeadIndexIntent(
-          workfileRequest: workfileRequest,
-          workfileObservation: workfileObservation,
-          commonRoot: common.path,
-          readId: 'c' * 32,
-        ),
-      );
-      final headHost = NativeImportedHeadIndexHost(
-        loadAssets: () async => {
-          for (final name in source_fixture.sourceAssets.where(
-            (name) => name != 'imported_linked_commit_source.py',
-          ))
-            name: File('tools/$name').readAsStringSync(),
-        },
-      );
-      addTearDown(headHost.dispose);
-      if (scope == 'head-withdrawn') {
-        final changed = [...index]..[0] ^= 1;
-        await File('${metadata.path}/index').writeAsBytes(changed);
-      }
-      final headObservation = await headHost.inspect(acquiredHead);
-      if (scope == 'head-withdrawn') {
-        expect(headObservation.observed, false);
-        expect(headObservation.reason, 'index_changed');
-        expect(headHost.cleanupConfirmed, true);
-        expect(headObservation.authorizesMutation, false);
-        expect(await Directory('${base.path}/copies').exists(), false);
-        return;
-      }
-
-      expect(headObservation.observed, true, reason: headObservation.reason);
+      await Directory('${common.path}/refs/heads').create(recursive: true);
+      await File('${common.path}/refs/heads/main').writeAsString('$commit\n');
+      await File('${common.path}/HEAD').writeAsString('ref: refs/heads/main\n');
+      ids = (commit, tree);
+    } else {
+      ids = await nativeHeadFixture(common, sourceBytes);
+    }
+    await File('${common.path}/HEAD').rename('${metadata.path}/HEAD');
+    await File('${root.path}/.git').writeAsString('gitdir: ${metadata.path}\n');
+    await File('${metadata.path}/gitdir').writeAsString('${root.path}/.git\n');
+    await File('${metadata.path}/commondir').writeAsString('../..\n');
+    final index = nativeIndexFixture();
+    await File('${metadata.path}/index').writeAsBytes(index);
+    await Directory('${root.path}/lib').create();
+    await File('${root.path}/lib/main.dart').writeAsBytes(sourceBytes);
+    final indexRequest = ImportedIndexReadRequest.linked(
+      intent: ImportedLinkedIndexIntent(
+        root: root.path,
+        metadataRoot: metadata.path,
+        python: python,
+      ),
+      readId: 'a' * 32,
+    );
+    final indexHost = NativeImportedIndexHost(
+      loadAssets: () async => {
+        for (final name in [
+          'imported_index.py',
+          'git_head_metadata.py',
+          'imported_linked_index.py',
+        ])
+          name: File('tools/$name').readAsStringSync(),
+      },
+    );
+    addTearDown(indexHost.dispose);
+    final indexObservation = await indexHost.inspect(indexRequest);
+    expect(indexObservation.observed, true, reason: indexObservation.reason);
+    expect(indexHost.cleanupConfirmed, true);
+    final workfileRequest = ImportedWorkfileRequest.linked(
+      intent: ImportedLinkedWorkfileIntent(
+        indexRequest: indexRequest,
+        indexObservation: indexObservation,
+        paths: ['lib/main.dart'],
+        comparisonId: 'b' * 32,
+      ),
+    );
+    final workfileHost = NativeImportedWorkfileHost(
+      loadAssets: () async => {
+        for (final name in [
+          'imported_workfile_comparison.py',
+          'imported_index.py',
+          'git_head_metadata.py',
+          'imported_linked_index.py',
+          'imported_linked_workfile_comparison.py',
+        ])
+          name: File('tools/$name').readAsStringSync(),
+      },
+    );
+    addTearDown(workfileHost.dispose);
+    final workfileObservation = await workfileHost.inspect(workfileRequest);
+    expect(
+      workfileObservation.observed,
+      true,
+      reason: workfileObservation.reason,
+    );
+    expect(workfileHost.cleanupConfirmed, true);
+    final acquiredHead = ImportedHeadIndexRequest.linked(
+      intent: ImportedLinkedHeadIndexIntent(
+        workfileRequest: workfileRequest,
+        workfileObservation: workfileObservation,
+        commonRoot: common.path,
+        readId: 'c' * 32,
+      ),
+    );
+    final headHost = NativeImportedHeadIndexHost(
+      loadAssets: () async => {
+        for (final name in source_fixture.sourceAssets.where(
+          (name) => name != 'imported_linked_commit_source.py',
+        ))
+          name: File('tools/$name').readAsStringSync(),
+      },
+    );
+    addTearDown(headHost.dispose);
+    if (scope == 'head-withdrawn') {
+      final changed = [...index]..[0] ^= 1;
+      await File('${metadata.path}/index').writeAsBytes(changed);
+    }
+    final headObservation = await headHost.inspect(acquiredHead);
+    if (scope == 'head-withdrawn') {
+      expect(headObservation.observed, false);
+      expect(headObservation.reason, 'index_changed');
       expect(headHost.cleanupConfirmed, true);
-      expect(headObservation.repositoryAuthenticated, false);
       expect(headObservation.authorizesMutation, false);
-      final intent = ImportedLinkedCommitSourceIntent(
-        headRequest: acquiredHead,
-        headObservation: headObservation,
-        commit: ids.$1,
-        paths: captured
-            ? ['lib/main.dart', 'lib/helper.dart']
-            : ['lib/main.dart'],
-        readId: 'd' * 32,
-      );
-      final sourceHost = NativeImportedLinkedCommitSourceHost(
-        loadAssets: () async => {
-          for (final name in source_fixture.sourceAssets)
-            name: File('tools/$name').readAsStringSync(),
-        },
-      );
-      addTearDown(sourceHost.dispose);
-      final observed = await sourceHost.inspect(intent);
-      expect(observed.observed, true);
-      expect(sourceHost.cleanupConfirmed, true);
-      final record = ImportedLinkedCommitSourceRecord.capture(intent, observed);
-      const manifest =
-          'name: owned_fixture\nenvironment:\n  sdk: ^3.0.0\ndependencies:\n  flutter:\n    sdk: flutter\n';
-      await File('${root.path}/pubspec.yaml').writeAsString(manifest);
-      await Directory('${root.path}/web').create();
-      final inspector = ProjectInspector(
-        host: NativeProjectMetadataHost(
-          loadAsset: () => File('tools/project_metadata.py').readAsString(),
-        ),
-      );
-      addTearDown(inspector.dispose);
-      final inspection = await inspector.inspect(root.path, python: python);
-      expect(inspection.packageName, 'owned_fixture');
-      expect(inspection.dartSdk, '^3.0.0');
-      expect(inspection.runners, ['web']);
-      expect(await File('${root.path}/pubspec.yaml').readAsString(), manifest);
-      final context = linkedContext(source: record, inspection: inspection);
-      final initial = {
-        ImportedLinkedCommitSourceStore.key(
-          root.path,
-        ): ImportedLinkedCommitSourceHistory(
-          latest: record,
-          lastObserved: record,
-        ).recordJson,
-        InspectedFolderStore.key: jsonEncode([root.path]),
-        ImportedLinkedCommitEditComparisonStore.runtimeKey: jsonEncode(
-          const RuntimeSetup(python: python).toJson(),
-        ),
-      };
-      // Persist both complete chains from the original source receipt.
-      // Keep deliberate withdrawals on the injectable fixture.
-      final durable = scope == 'selected' || scope == 'captured';
-      final injected = SavingRecords();
-      final databasePath = '${base.path}/chain.db';
-      late Database database;
-      late SharedPreferences preferences;
-      final ConditionalRecordStorage planningRecords;
-      if (durable) {
-        SharedPreferences.setMockInitialValues({});
-        preferences = await SharedPreferences.getInstance();
-        database = await databaseFactoryIo.openDatabase(databasePath);
-        addTearDown(() => database.close());
-        planningRecords = await StudioDatabase.migrate(database, preferences);
-        for (final entry in initial.entries) {
-          await planningRecords.setString(entry.key, entry.value);
-        }
-      } else {
-        planningRecords = injected..values.addAll(initial);
+      expect(await Directory('${base.path}/copies').exists(), false);
+      return;
+    }
+
+    expect(headObservation.observed, true, reason: headObservation.reason);
+    expect(headHost.cleanupConfirmed, true);
+    expect(headObservation.repositoryAuthenticated, false);
+    expect(headObservation.authorizesMutation, false);
+    final intent = ImportedLinkedCommitSourceIntent(
+      headRequest: acquiredHead,
+      headObservation: headObservation,
+      commit: ids.$1,
+      paths: captured
+          ? ['lib/main.dart', 'lib/helper.dart']
+          : ['lib/main.dart'],
+      readId: 'd' * 32,
+    );
+    final sourceHost = NativeImportedLinkedCommitSourceHost(
+      loadAssets: () async => {
+        for (final name in source_fixture.sourceAssets)
+          name: File('tools/$name').readAsStringSync(),
+      },
+    );
+    addTearDown(sourceHost.dispose);
+    final observed = await sourceHost.inspect(intent);
+    expect(observed.observed, true);
+    expect(sourceHost.cleanupConfirmed, true);
+    final record = ImportedLinkedCommitSourceRecord.capture(intent, observed);
+    const manifest =
+        'name: owned_fixture\nenvironment:\n  sdk: ^3.0.0\ndependencies:\n  flutter:\n    sdk: flutter\n';
+    await File('${root.path}/pubspec.yaml').writeAsString(manifest);
+    await Directory('${root.path}/web').create();
+    final inspector = ProjectInspector(
+      host: NativeProjectMetadataHost(
+        loadAsset: () => File('tools/project_metadata.py').readAsString(),
+      ),
+    );
+    addTearDown(inspector.dispose);
+    final inspection = await inspector.inspect(root.path, python: python);
+    expect(inspection.packageName, 'owned_fixture');
+    expect(inspection.dartSdk, '^3.0.0');
+    expect(inspection.runners, ['web']);
+    expect(await File('${root.path}/pubspec.yaml').readAsString(), manifest);
+    final context = linkedContext(source: record, inspection: inspection);
+    final initial = {
+      ImportedLinkedCommitSourceStore.key(
+        root.path,
+      ): ImportedLinkedCommitSourceHistory(
+        latest: record,
+        lastObserved: record,
+      ).recordJson,
+      InspectedFolderStore.key: jsonEncode([root.path]),
+      ImportedLinkedCommitEditComparisonStore.runtimeKey: jsonEncode(
+        const RuntimeSetup(python: python).toJson(),
+      ),
+    };
+    // Persist both complete chains from the original source receipt.
+    // Keep deliberate withdrawals on the injectable fixture.
+    final durable = scope == 'selected' || scope == 'captured';
+    final injected = SavingRecords();
+    final databasePath = '${base.path}/chain.db';
+    late Database database;
+    late SharedPreferences preferences;
+    final ConditionalRecordStorage initialRecords;
+    if (durable) {
+      SharedPreferences.setMockInitialValues({});
+      preferences = await SharedPreferences.getInstance();
+      database = await databaseFactoryIo.openDatabase(databasePath);
+      addTearDown(() => database.close());
+      initialRecords = await StudioDatabase.migrate(database, preferences);
+      for (final entry in initial.entries) {
+        await initialRecords.setString(entry.key, entry.value);
       }
-      final planningStore = ImportedPlanStore(
+    } else {
+      initialRecords = injected..values.addAll(initial);
+    }
+    final planningStore = ImportedPlanStore(
+      initialRecords,
+      capturedLinkedCommit: context,
+    );
+    final planning = ImportedPlanController(
+      root.path,
+      planningStore,
+      inspection: inspection,
+    );
+    addTearDown(planning.dispose);
+    await planning.load();
+    expect(planning.error, isNull);
+    expect(planning.approved, false);
+    await planning.saveDraft('Review linked historical source');
+    expect(planning.error, isNull);
+    expect(planning.current, true);
+    expect(planning.approved, false);
+    await planning.decide(true);
+    expect(planning.error, isNull);
+    expect(planning.approved, true);
+    var currentRecords = initialRecords;
+    late String failedEdit, failedBaseline;
+    const broken = 'void main() { print(missingTitle); }\n';
+    for (final repairing in [false, if (liveRepair) true]) {
+      final planningRecords = currentRecords;
+      final before = repairing ? await nativeRows(database) : initial;
+      final observationKey = SavedLinkedDartObservationStore.key(root.path);
+      final plan = ImportedPlanStore(
         planningRecords,
         capturedLinkedCommit: context,
-      );
-      final planning = ImportedPlanController(
-        root.path,
-        planningStore,
-        inspection: inspection,
-      );
-      addTearDown(planning.dispose);
-      await planning.load();
-      expect(planning.error, isNull);
-      expect(planning.approved, false);
-      await planning.saveDraft('Review linked historical source');
-      expect(planning.error, isNull);
-      expect(planning.current, true);
-      expect(planning.approved, false);
-      await planning.decide(true);
-      expect(planning.error, isNull);
-      expect(planning.approved, true);
-      final plan = planningStore.load(root.path)!;
+      ).load(root.path)!;
       expect(plan.context, context.recordJson);
       expect(plan.approved, true);
-      final replacement = captured
-          ? "import 'helper.dart'; void main() { print(answer); }\n"
-          : 'void main() { print(42); }\n';
+      final findingExpected = liveRepair && !repairing;
+      // Both edits are fixed fixtures. Never execute or apply generated text.
+      final replacement = switch ((captured, findingExpected)) {
+        (true, _) => "import 'helper.dart'; void main() { print(answer); }\n",
+        (_, true) => broken,
+        _ => 'void main() { print(42); }\n',
+      };
+      final prefix = repairing ? 'repaired-' : '';
       final proposalStore = ImportedLinkedCommitProposalStore(planningRecords);
       final proposalReview = ImportedLinkedCommitProposalController(
         inspection: inspection,
@@ -1331,7 +1472,7 @@ void main() {
       await proposalReview.load();
       expect(proposalReview.error, isNull);
       expect(proposalReview.canPreview, true);
-      expect(proposalReview.saved, isNull);
+      if (!repairing) expect(proposalReview.saved, isNull);
       await proposalReview.preview('lib/main.dart', replacement);
       expect(proposalReview.error, isNull);
       expect(proposalReview.canSave, true);
@@ -1344,7 +1485,8 @@ void main() {
         proposal.encode(),
       );
       expect(proposalReview.canSave, false);
-      final destination = await Directory('${base.path}/copies').create();
+      final destination = await Directory('${base.path}/${prefix}copies')
+          .create();
 
       final copyHost = NativeImportedLinkedCommitCopyHost(
         loadAssets: () async => {
@@ -1364,7 +1506,7 @@ void main() {
         expectedHistoryDigest: proposal.digest,
         store: copyStore,
         host: copyHost,
-        attemptId: () => 'e' * 32,
+        attemptId: () => (repairing ? '1' : 'e') * 32,
       );
       addTearDown(copyAdmission.dispose);
       await copyAdmission.load();
@@ -1406,7 +1548,7 @@ void main() {
         store: ImportedLinkedCommitCopyRecheckStore(planningRecords),
         host: recheckHost,
         expectedHistoryDigest: history.digest,
-        recheckId: () => 'b' * 32,
+        recheckId: () => (repairing ? '3' : 'b') * 32,
       );
       addTearDown(recheckAdmission.dispose);
       await recheckAdmission.load();
@@ -1427,15 +1569,16 @@ void main() {
         expect(rechecked.status, ImportedLinkedCommitCopyRecheckStatus.changed);
         expect(recheckHost.cleanupConfirmed, true);
         expect(history.recordJson, historyRecord);
-        expect(Directory('${base.path}/proposed').existsSync(), false);
+        expect(Directory('${base.path}/${prefix}proposed').existsSync(), false);
         return;
       }
       expect(rechecked.status, ImportedLinkedCommitCopyRecheckStatus.matching);
       expect(recheckAdmission.error, isNull);
       expect(recheckAdmission.resultCurrent, true);
       expect(recheckHost.cleanupConfirmed, true);
-      final proposedDestination = await Directory('${base.path}/proposed')
-          .create();
+      final proposedDestination = await Directory(
+        '${base.path}/${prefix}proposed',
+      ).create();
       final editHost = NativeImportedLinkedCommitEditHost(
         loadAssets: () async => {
           for (final name in [
@@ -1455,7 +1598,7 @@ void main() {
         store: editStore,
         host: editHost,
         reader: recheckHost,
-        attemptId: () => 'f' * 32,
+        attemptId: () => (repairing ? '2' : 'f') * 32,
       );
       addTearDown(editAdmission.dispose);
       await editAdmission.load();
@@ -1500,7 +1643,7 @@ void main() {
         expectedEditHistoryDigest: edits.digest,
         store: ImportedLinkedCommitEditComparisonStore(planningRecords),
         host: comparisonHost,
-        comparisonId: () => 'f' * 32,
+        comparisonId: () => (repairing ? '2' : 'f') * 32,
       );
       addTearDown(comparisonAdmission.dispose);
       await comparisonAdmission.load();
@@ -1562,7 +1705,7 @@ void main() {
         return;
       }
       final chain = {
-        ...initial,
+        ...before,
         ImportedPlanStore.key(root.path): jsonEncode(plan.toJson()),
         ImportedLinkedCommitProposalStore.key(root.path): proposal.encode(),
         ImportedLinkedCommitCopyStore.key(root.path): history.recordJson,
@@ -1735,7 +1878,9 @@ void main() {
       expect(controller.error, isNull);
       expect(
         controller.result!.status,
-        ImportedLinkedDartDiagnosticsStatus.clean,
+        findingExpected
+            ? ImportedLinkedDartDiagnosticsStatus.issues
+            : ImportedLinkedDartDiagnosticsStatus.clean,
       );
       expect(controller.resultCurrent, true);
       expect(loads, 2);
@@ -1749,10 +1894,13 @@ void main() {
         false,
       );
       expect(await controller.saveObservation(declined, consent: true), false);
-      expect(controller.savedObservation, isNull);
+      expect(controller.savedObservation?.recordJson, before[observationKey]);
+      expect(controller.savedComparisonDiffers, repairing);
       await checkRows(chain);
       final accepted = await controller.prepareObservationSave();
-      expect(await controller.saveObservation(accepted!, consent: true), true);
+      expect(accepted!.previous?.recordJson, before[observationKey]);
+      expect(await controller.saveObservation(accepted, consent: true), true);
+      expect(controller.savedComparisonDiffers, false);
       final saved = controller.savedObservation!;
       expect(saved.observation.recordJson, result.recordJson);
       expect(loads, 2);
@@ -1761,10 +1909,7 @@ void main() {
       expect(diagnosticsHost.cleanupConfirmed, true);
 
       // Reconstruct the comparison solely from persisted evidence.
-      final expected = {
-        ...chain,
-        SavedLinkedDartObservationStore.key(root.path): saved.recordJson,
-      };
+      final expected = {...chain, observationKey: saved.recordJson};
       final fresh = await reopen(expected);
       final restored = SavedLinkedDartObservationStore(fresh).load(root.path)!;
       final review = restored.request.sdkReviewRequest;
@@ -1833,15 +1978,91 @@ void main() {
           await File('${compared.proposedCopy}/lib/main.dart').readAsString(),
           replacement,
         );
+        if (repairing) {
+          expect(historical.diagnostics, isEmpty);
+          expect(compared.proposedCopy, isNot(failedEdit));
+          expect(compared.originalCopy, isNot(failedBaseline));
+          expect(
+            await File('$failedEdit/lib/main.dart').readAsString(),
+            broken,
+          );
+          expect(
+            await File('$failedBaseline/lib/main.dart').readAsBytes(),
+            sourceBytes,
+          );
+        }
+        if (!findingExpected) continue;
+
+        expect(
+          historical.diagnostics.any(
+            (d) => d.code.toLowerCase() == 'undefined_identifier',
+          ),
+          true,
+        );
+        failedEdit = compared.proposedCopy;
+        failedBaseline = compared.originalCopy;
+        final previous = HttpOverrides.current;
+        final ({String answer, String text}) draft;
+        try {
+          HttpOverrides.global = null;
+          await selectLiveModel(fresh);
+          final ask = reopened.advisoryForSavedObservation()!;
+          try {
+            draft = await reviewDiagnosticDraft(
+              ask,
+              restored,
+              question: 'Suggest a one-sentence correction to display 42 instead of missingTitle. Do not execute anything.',
+              expectedModel: liveModelId,
+            );
+          } finally {
+            ask.dispose();
+          }
+        } finally {
+          HttpOverrides.global = previous;
+        }
+
+        final drafted = await nativeRows(database);
+        for (final entry in expected.entries) {
+          if (entry.key == ImportedPlanStore.key(root.path)) continue;
+          expect(drafted[entry.key] == entry.value, isTrue, reason: entry.key);
+        }
+        final again = await reopen(drafted);
+        expect(
+          ImportedAdvisoryStore(again).load(root.path)!.encode(),
+          draft.answer,
+        );
+        await approveDiagnosticDraft(again, restored, draft);
+        expect(loads, 2);
+        currentRecords = again;
       } finally {
         reopened.dispose();
         await reopened.cleanupFuture;
       }
     }
+  }
 
+  test(
+    'real local Qwen saved diagnostic draft and approved linked repair reopen clean',
+    () => exerciseChain('selected', liveRepair: true),
+    skip:
+        !Platform.environment.containsKey('ASG_PUBLISHER_SDK') ||
+        !const bool.fromEnvironment('ASG_REAL_INFERENCE'),
+    timeout: const Timeout(Duration(minutes: 6)),
+  );
+
+  for (final scope in [
+    'selected',
+    'withdrawn',
+    'captured',
+    'peer-withdrawn',
+    'journal-withdrawn',
+    'sdk-journal-withdrawn',
+    'sdk-copy-withdrawn',
+    'head-withdrawn',
+  ]) {
     test(
       'production source receipt original chain scope=$scope',
-      exerciseChain,
+      () => exerciseChain(scope),
       // SDK review and analysis have separate bounded production deadlines.
       // Let both finish cleanup before the test releases its owned directory.
       timeout: Platform.environment.containsKey('ASG_PUBLISHER_SDK')
