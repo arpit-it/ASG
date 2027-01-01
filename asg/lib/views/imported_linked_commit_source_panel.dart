@@ -473,15 +473,28 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
     required bool current,
   }) => [
     const Divider(),
-    Text(
-      current
-          ? 'Completed committed-source read'
-          : 'Previous committed-source read — historical',
-    ),
-    if (!value.observed)
+    if (value.observed)
       Text(
-        'Source read refused: ${value.reason}. Prior successful evidence is retained.',
+        current
+            ? 'Completed committed-source read'
+            : 'Previous committed-source read — historical',
+      )
+    else ...[
+      Text(
+        current
+            ? 'Source read refused'
+            : 'Previous source refusal — historical',
       ),
+      Text(switch (value.reason) {
+        'object_unavailable' =>
+          'A Git object needed for this commit is missing locally. '
+              'Choose a commit available in this checkout and review the source read again.',
+        'unsupported_layout' =>
+          'ASG cannot read this repository layout. '
+              'Review the linked checkout and its Git object storage before trying again.',
+        _ => 'Reason: ${value.reason}.',
+      }),
+    ],
     if (value.source case final source?) ...[
       SelectableText('Commit: ${source.commit}'),
       Text(

@@ -31495,3 +31495,12 @@ reviewed. A later branch can point to the same Git commit. Refreshing the
 saved record cannot grant consent for that branch. Offer the saved target
 review again, then require separate approval to read committed source.
 Keep manual commit drafts independent of the public bookmark.
+
+## 1 January 2027 — Missing local objects in linked checkouts (#404)
+
+A reviewed public tip may be absent from a local checkout. Git can leave
+an empty objects/pack directory even in a loose-only repository. The
+reader checks Stop and reports a missing object for an empty catalog.
+Lone sidecars, partial pairs and unexpected entries still fail layout
+validation. Keep the draft editable and distinguish a source refusal
+from a successful historical read. A retry needs separate approval.

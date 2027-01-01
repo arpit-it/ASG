@@ -43488,3 +43488,25 @@ database reopen, a controlled 404 or 429 needed a fresh review and
 separate Save. Local source review, copy, edit, comparison, recovery
 and installed SDK checks preserved clean and modified linked checkouts.
 Provider and model responses were supplied for these two workflows.
+
+## 1 January 2027 — Linked public target review (#404)
+
+[Verification](https://github.com/arpit-it/ASG/issues/404#issuecomment-8286600589) covers the peer change at the same commit.
+The reviewer accepted the exact head locally. GitHub recorded a comment.
+All required checks passed and signed main matched the tested tree
+7fb5de1502b3873785b0b17da4bf9338f6a75eb0. Job IDs cover scope, selected
+regressions, Flutter and Python in that order.
+
+| PR | Tested head | Fresh review | Passing CI jobs | Merge | Main build |
+| --- | --- | --- | --- | --- | --- |
+| [#1738](https://github.com/arpit-it/ASG/pull/1738) | 5fe9b0ddfaccab81e4229db60191f13f9c6ffad1 | [COMMENTED](https://github.com/arpit-it/ASG/pull/1738#pullrequestreview-6584871817) | [164653867674, 164654286130, 164655110422, 164655110438](https://github.com/arpit-it/ASG/actions/runs/53171312993) | 68d00e638ab3db9ce16e06cc712d67b9687c78d0 | [164656285368](https://github.com/arpit-it/ASG/actions/runs/53172073535/job/164656285368) |
+
+Three regressions failed before the fix. Formatting, analysis, 287 related
+tests and 114 policy checks passed. The published head passed 100 focused
+cases. Two isolated linked Flutter workflows on macOS used the local
+Qwen3.8-27B-4bit model on MLX/Metal with health, model list and response
+identity verified. Both required a fresh selection after another window
+changed the branch at the same commit. Separate confirmation, planning,
+copy, edit, comparison, recovery and SDK review preserved the clean and
+modified original checkouts. The GitHub 404 and 429 replies were fixtures.
+Real provider access and delivery remain separate acceptance work.

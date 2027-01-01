@@ -44470,3 +44470,10 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     Preserve the user's draft, paths and prior evidence. A replacement
     branch at the same commit still needs its own review and a separate
     source approval. Reject late results after Stop or input changes.
+  - F17-MAC-A1 / F20-PL1 under #404. [PR #1738](https://github.com/arpit-it/ASG/pull/1738)
+    merged at 68d00e638ab3db9ce16e06cc712d67b9687c78d0. When a reviewed
+    commit needs an object missing locally, explain how to select an
+    available commit. A normal empty pack directory and an absent one
+    must give the same refusal. Distinguish incomplete packs. Preserve
+    the previous read as history, block planning and require fresh
+    confirmation before retry. Do not fetch or substitute a commit.

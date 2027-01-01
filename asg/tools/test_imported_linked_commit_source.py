@@ -275,6 +275,25 @@ class LinkedSourceTests(unittest.TestCase):
                     layout_acquisition=proof, commit=commit, selected_paths=['lib/main.dart'])
         return base, data
 
+    @unittest.skipUnless(MAC, 'Mac explicit immutable-source profile')
+    def test_absent_reviewed_commit_with_missing_or_empty_pack_directory(self):
+        base, data = self.owned()
+        folder = base / 'common' / 'objects' / 'pack'
+        raw = json.dumps(dict(data, commit='d' * 40))
+        for empty in (False, True):
+            with self.subTest(empty=empty):
+                if empty:
+                    folder.mkdir()
+                result = production.observe(raw, head)
+                self.assertEqual((result['status'], result['reason']), ('refused', 'object_unavailable'))
+                self.assertEqual(result['files'], [])
+                self.assertEqual(result['manifest'], [])
+                self.assertIsNone(result['object_acquisition'])
+                self.assertIsNone(result['commit'])
+                self.assertEqual(folder.exists(), empty)
+                if empty:
+                    self.assertEqual(list(folder.iterdir()), [])
+
     def test_canonical_request_and_private_snapshot(self):
         _, data = self.owned()
         raw = json.dumps(data)
