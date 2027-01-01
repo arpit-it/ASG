@@ -21,6 +21,11 @@ class PreferenceRecords implements RecordStorage {
       preferences.setString(key, value);
 }
 
+/// Reload only the journals used by read-only joint copy review.
+abstract interface class JointReviewStorage implements RecordStorage {
+  Future<void> refreshJointReview(String root, {required bool includeEdit});
+}
+
 /// Atomic conditional publication, including a durable previous-working pointer.
 abstract interface class ConditionalRecordStorage implements RecordStorage {
   Future<void> commitRecords({

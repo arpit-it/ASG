@@ -4,6 +4,14 @@
 
 Snapshot recovery guidance keeps the retained path scoped to its original destination. See the [verified delivery record](PROGRESS.md#snapshot-recovery-destination-visibility--14-november-2026).
 
+## Joint review reload — 1 January 2027
+
+F17-MAC-A1 / #404. Recheck and comparison could disagree with a fresh
+session after another viewer saved a journal. The production database
+already supported a transaction and per-row validation on c26a931f.
+Read the original alone for recheck and both journals together for
+comparison. Refresh no approval, runtime selection or plan during reload.
+
 ## Mac delivery evidence — 11 November 2026 UTC
 
 Build identifies unavailable SDK tools, static HTML review reports missing ARIA targets, and early snapshot retries preserve the last retained path. See the [verified delivery records](PROGRESS.md).
