@@ -64,6 +64,13 @@ class ImportedCommitCopyStore {
     }
   }
 
+  Future<void>? refresh(String root, {required bool includeReview}) {
+    final storage = records;
+    return storage is OriginalCopyStorage
+        ? storage.refreshOriginalCopy(root, includeReview: includeReview)
+        : null;
+  }
+
   ImportedCommitCopyHistory history(String root) {
     try {
       final target = key(root), raw = records.getString(key(root));

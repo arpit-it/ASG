@@ -128,12 +128,18 @@ class ImportedCommitEditComparisonController extends BaseController {
     final generation = ++_generation;
     _busy = true;
     _ready = false;
+    _selected = null;
     _resultValid = false;
     _stopped = false;
     _error = null;
     update();
     try {
       _success(generation);
+      final refresh = store.refresh(root);
+      if (refresh != null) {
+        await refresh;
+        _success(generation);
+      }
       final selected = store.read(
         root,
         _comparisonId(),

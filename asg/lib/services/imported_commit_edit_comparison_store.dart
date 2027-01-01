@@ -20,6 +20,14 @@ final class ImportedCommitEditComparisonSelection {
 class ImportedCommitEditComparisonStore {
   ImportedCommitEditComparisonStore(this.records);
   final RecordStorage records;
+
+  Future<void>? refresh(String root) {
+    final storage = records;
+    return storage is CopyReviewStorage
+        ? storage.refreshEditComparison(root, linked: false)
+        : null;
+  }
+
   static const runtimeKey = 'studio.runtimeSetup.v1';
   ImportedCommitCopyStore get _copies => ImportedCommitCopyStore(records);
   bool get readBusy => _copies.readBusy;
