@@ -725,7 +725,9 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
   }
 
   void clearReview() {
-    if (isDisposed || _busy) return;
+    // History reload does not consume SDK consent. A folder edit can still
+    // arrive before the field is disabled and must revoke the previous read.
+    if (isDisposed || (_busy && !_reloadingHistory)) return;
     _clearCurrent();
     _error = null;
     update();

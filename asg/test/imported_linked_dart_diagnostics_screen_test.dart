@@ -107,6 +107,103 @@ void _linkedPromptTests() {
 }
 
 void main() {
+  for (final action in ['review', 'reload', 'support', 'folder']) {
+    testWidgets('old $action cannot clear a new SDK review on the same page', (
+      t,
+    ) async {
+      final fixture = Fixture(capturedSupport: true), host = f.Host();
+      final records = recordsForDiagnosticFixture(fixture);
+      final owner = f.controller(records, host, fixture: fixture);
+      await t.pumpWidget(
+        MaterialApp(
+          home: ImportedLinkedDartDiagnosticsScreen(controller: owner),
+        ),
+      );
+      await t.pumpAndSettle();
+      const folder = '/installed/dart-sdk';
+      final field = find.byType(TextField);
+      final support = find.byType(CheckboxListTile);
+      final start = find.widgetWithText(
+        OutlinedButton,
+        'Review SDK read scope',
+      );
+      final reload = find.widgetWithText(
+        OutlinedButton,
+        'Reload current comparison',
+      );
+      await t.enterText(field, folder);
+      await t.pumpAndSettle();
+      Future<void> review() async {
+        await t.tap(start);
+        await t.pumpAndSettle();
+        await t.tap(find.text('Allow one SDK review read'));
+        await t.pumpAndSettle();
+        expect(owner.canDiagnose, isTrue);
+      }
+
+      await review();
+      final first = owner.diagnosticRequest!;
+      final oldReview = t.widget<OutlinedButton>(start).onPressed!;
+      final oldReload = t.widget<OutlinedButton>(reload).onPressed!;
+      final oldSupport = t.widget<CheckboxListTile>(support).onChanged!;
+      final oldField = t.widget<TextField>(field);
+      final oldFolder = oldField.onChanged!;
+      await review();
+      final current = owner.diagnosticRequest!;
+      expect(current, isNot(same(first)));
+      final checks = records.writes.length;
+      switch (action) {
+        case 'review':
+          oldReview();
+        case 'reload':
+          oldReload();
+        case 'support':
+          oldSupport(true);
+        case 'folder':
+          oldFolder('/obsolete');
+          oldFolder(folder);
+      }
+      await t.pumpAndSettle();
+      expect(owner.sdkReviewCurrent, isTrue);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(owner.canDiagnose, isTrue);
+      expect(owner.diagnosticRequest, same(current));
+      expect(owner.includeCapturedSupport, isFalse);
+      expect(records.writes, hasLength(checks));
+
+      switch (action) {
+        case 'review':
+          await t.tap(start);
+          await t.pumpAndSettle();
+          expect(find.text('Allow one SDK review read'), findsOneWidget);
+          await t.tap(find.text('Cancel'));
+        case 'reload':
+          await t.ensureVisible(reload);
+          await t.tap(reload);
+        case 'support':
+          await t.tap(find.text('Include captured Dart support files'));
+        case 'folder':
+          await t.showKeyboard(field);
+          // A real edit may arrive before the busy frame disables the field.
+          final reload = owner.reloadSavedObservation();
+          expect(owner.busy, isTrue);
+          t.testTextInput.enterText('/installed/other-sdk');
+          await reload;
+      }
+      await t.pumpAndSettle();
+      expect(owner.sdkReviewCurrent, isFalse);
+      expect(owner.canDiagnose, isFalse);
+      expect(owner.diagnosticRequest, isNull);
+      expect(owner.includeCapturedSupport, action == 'support');
+      expect(
+        oldField.controller!.text,
+        action == 'folder' ? '/installed/other-sdk' : folder,
+      );
+      expect((host.reviews, host.analyses), (2, 0));
+      expect(records.writes, everyElement(isEmpty));
+    });
+  }
+
   for (final toggle in [false, true]) {
     testWidgets('retired SDK input cannot change replacement toggle=$toggle', (
       t,

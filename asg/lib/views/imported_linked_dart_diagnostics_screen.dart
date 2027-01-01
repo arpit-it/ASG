@@ -24,6 +24,8 @@ class _ImportedLinkedDartDiagnosticsScreenState
     extends State<ImportedLinkedDartDiagnosticsScreen> {
   final _sdk = TextEditingController();
   ImportedLinkedDartDiagnosticsController get c => widget.controller;
+  String _lastFolder = '';
+
   @override
   void initState() {
     super.initState();
@@ -36,6 +38,7 @@ class _ImportedLinkedDartDiagnosticsScreenState
     if (!identical(old.controller, c)) {
       old.controller.dispose();
       _sdk.clear();
+      _lastFolder = '';
       unawaited(c.load());
     }
   }
@@ -67,12 +70,39 @@ class _ImportedLinkedDartDiagnosticsScreenState
       !owner.isDisposed &&
       ModalRoute.of(context)?.isCurrent == true;
 
+  // Two reviews of the same folder have distinct SDK observations.
+  ValueChanged<bool?> _supportAction() {
+    final owner = c, review = owner.sdkReview;
+    return (value) {
+      if (_currentPage(owner) && identical(owner.sdkReview, review)) {
+        owner.setIncludeCapturedSupport(value ?? false);
+      }
+    };
+  }
+
+  // Actual edits must invalidate review even before the next frame.
+  void _folderChanged(
+    ImportedLinkedDartDiagnosticsController owner,
+    String value,
+  ) {
+    if (!mounted ||
+        !identical(owner, c) ||
+        value != _sdk.text ||
+        value == _lastFolder) {
+      return;
+    }
+    _lastFolder = value;
+    owner.clearReview();
+  }
+
   VoidCallback _entry(
     Future<void> Function(ImportedLinkedDartDiagnosticsController) action,
   ) {
-    final owner = c;
+    final owner = c, review = owner.sdkReview;
     return () async {
-      if (_currentPage(owner)) await action(owner);
+      if (_currentPage(owner) && identical(owner.sdkReview, review)) {
+        await action(owner);
+      }
     };
   }
 
@@ -354,7 +384,7 @@ class _ImportedLinkedDartDiagnosticsScreenState
             labelText: 'Installed Dart SDK folder',
             hintText: '/path/to/dart-sdk',
           ),
-          onChanged: (_) => owner.clearReview(),
+          onChanged: (value) => _folderChanged(owner, value),
         ),
         Wrap(
           spacing: 8,
@@ -364,7 +394,7 @@ class _ImportedLinkedDartDiagnosticsScreenState
               CheckboxListTile(
                 value: c.includeCapturedSupport,
                 onChanged: c.canIncludeCapturedSupport
-                    ? (value) => owner.setIncludeCapturedSupport(value ?? false)
+                    ? _supportAction()
                     : null,
                 title: const Text('Include captured Dart support files'),
                 subtitle: const Text(

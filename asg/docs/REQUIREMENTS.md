@@ -44313,3 +44313,11 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     creation and comparison in the UI. Verify one prepared attempt,
     no extra output, and SDK review only after a current match.
     Repeat the title check and reopen after external edits and recovery.
+  - F17-MAC-A1 and F17-MAC-I1 / #404. [PR #1716](https://github.com/arpit-it/ASG/pull/1716)
+    merged at f79041d2. The [reviewed macOS matrix](https://github.com/arpit-it/ASG/issues/404#issuecomment-8278195036)
+    passed 25 live cases, the strict profile and seven SDK checks.
+  - F17-MAC-A1 / #404, in progress. Preserve a newer linked SDK read
+    when a retained control from an earlier review fires on the same
+    page. Real changes must still revoke review. From matching copies,
+    cancel and retry the SDK read in the UI, then cancel analysis and
+    verify both journals, the original and saved results stay intact.

@@ -574,6 +574,27 @@ void main() {
     await close(c);
   });
 
+  test(
+    'folder edit during history reload revokes the current SDK selection',
+    () async {
+      final records = ready(), host = Host(), c = controller(records, host);
+      addTearDown(c.dispose);
+      await c.load();
+      await sdkReady(c);
+      final old = c.diagnosticRequest!;
+      final reload = c.reloadSavedObservation();
+      expect(c.busy, isTrue);
+      c.clearReview();
+      await reload;
+      expect(c.sdkReviewCurrent, isFalse);
+      expect(c.diagnosticRequest, isNull);
+      expect(c.canDiagnose, isFalse);
+      await c.diagnose(old);
+      expect(host.analyses, 0);
+      expect(c.canPrepareSdkReview, isTrue);
+    },
+  );
+
   test('load prepare and dialog cancellation perform no SDK IO; exact review and diagnostic are single-use', () async {
     final records = ready(),
         host = Host(),
