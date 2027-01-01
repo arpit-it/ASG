@@ -28,9 +28,32 @@ class ImportedLinkedCommitEditComparisonScreen extends StatefulWidget {
 class _ImportedLinkedCommitEditComparisonScreenState
     extends State<ImportedLinkedCommitEditComparisonScreen> {
   ImportedLinkedCommitEditComparisonController get c => widget.controller;
+  // A comparison can finish with the same request the reload button saw.
+  int _reloadRevision = 0;
+
+  void _retireReload() => _reloadRevision++;
+
+  VoidCallback? _reloadAction() {
+    final owner = c;
+    final revision = _reloadRevision;
+    bool available() =>
+        !owner.isDisposed && !owner.busy && !owner.cleanupUncertain;
+    if (!available()) return null;
+    return () {
+      if (mounted &&
+          identical(owner, c) &&
+          revision == _reloadRevision &&
+          ModalRoute.of(context)?.isCurrent == true &&
+          available()) {
+        unawaited(owner.load());
+      }
+    };
+  }
+
   @override
   void initState() {
     super.initState();
+    c.addListener(_retireReload);
     unawaited(c.load());
   }
 
@@ -38,13 +61,16 @@ class _ImportedLinkedCommitEditComparisonScreenState
   void didUpdateWidget(covariant ImportedLinkedCommitEditComparisonScreen old) {
     super.didUpdateWidget(old);
     if (!identical(old.controller, c)) {
+      old.controller.removeListener(_retireReload);
       old.controller.dispose();
+      c.addListener(_retireReload);
       unawaited(c.load());
     }
   }
 
   @override
   void dispose() {
+    c.removeListener(_retireReload);
     c.dispose();
     super.dispose();
   }
@@ -234,7 +260,7 @@ class _ImportedLinkedCommitEditComparisonScreenState
             runSpacing: 8,
             children: [
               OutlinedButton(
-                onPressed: c.busy || c.cleanupUncertain ? null : c.load,
+                onPressed: _reloadAction(),
                 child: const Text('Reload comparison review'),
               ),
               FilledButton(

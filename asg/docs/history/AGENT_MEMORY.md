@@ -31213,3 +31213,11 @@ A model reply can end with spaces or a newline. The stored advisory
 draft preserves that text. Trim manually entered drafts only. The
 store compares the complete saved text and context at approval.
 Keep the failed diagnostic copy separate from the reviewed correction.
+
+## 1 January 2027 — #404 comparison review
+
+PR #1711 merged at 3ba0b1e5b07e74e80d756e330605f7d85b2c4a85.
+A comparison may finish without replacing its request. A queued
+reload can then mark a newer result historical. Check the issuing
+screen, controller state and active route before reloading. Keep
+explicit reload, comparison consent and Stop available.

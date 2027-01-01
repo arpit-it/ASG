@@ -42882,3 +42882,21 @@ remain open. These observations predate the pending Retry change.
   The Flutter title fixture failed before the edit and passed afterward.
   Both use scripted decisions and fixed edits. Packaged repair and
   whole-project verification remain pending under #404.
+
+## 1 January 2027 — #404 final comparison review
+
+- #1711 reviewed c6eed75247b8430331e65178b636d7829f3939a9 against
+  f4d1fb6c464e8192c6863c1e014fd249441969e4. Local approval, GitHub
+  COMMENTED 6582027963. Run 53109905786 passed scope 164461299230,
+  focused 164461636510, Python 164462479582 and Flutter 164462479715.
+  Merge 3ba0b1e5b07e74e80d756e330605f7d85b2c4a85 matched reviewed tree
+  4260cec7d60ffef729eea0a39f275e1f3028569e. The umbrella remains open.
+- A retained Reload from before comparison and a Reload while another
+  route was active each invalidated a matching result. Preserve the
+  current result in both cases and require a new comparison after a
+  deliberate reload. No additional copy reads or permissions follow
+  from the UI fix.
+  Full analysis, formatting and 52 comparison and architecture tests
+  passed on the combined source. Supplied hosts exercised the UI.
+  The separate #1711 main build is tracked by run 53110346276,
+  job 164462639589.

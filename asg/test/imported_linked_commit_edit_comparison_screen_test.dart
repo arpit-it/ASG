@@ -16,6 +16,82 @@ import 'imported_linked_commit_edit_comparison_store_test.dart' show ready;
 import 'imported_commit_copy_screen_test.dart' show reveal;
 
 void main() {
+  for (final covered in [false, true]) {
+    final action = covered ? 'covered' : 'pre-comparison';
+    testWidgets('$action reload preserves matching SDK review', (t) async {
+      final records = ready(), host = f.Host();
+      final owner = f.controller(records, host);
+      var reviews = 0;
+      await t.pumpWidget(
+        MaterialApp(
+          home: ImportedLinkedCommitEditComparisonScreen(
+            controller: owner,
+            onReviewSdk: (request, result) {
+              expect(request, same(owner.request));
+              expect(result, same(owner.result));
+              reviews++;
+            },
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      final reload = find.widgetWithText(
+        OutlinedButton,
+        'Reload comparison review',
+      );
+      final review = find.widgetWithText(
+        OutlinedButton,
+        'Review linked SDK read',
+      );
+      await reveal(t, reload);
+      final before = t.widget<OutlinedButton>(reload).onPressed!;
+      final request = owner.request!;
+      await reveal(t, find.text('Compare current copies'));
+      await t.tap(find.text('Compare current copies'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Allow one comparison read'));
+      await t.pumpAndSettle();
+      await reveal(t, review);
+      final result = owner.result!;
+      expect(owner.resultCurrent, isTrue);
+      expect(t.widget<OutlinedButton>(review).onPressed, isNotNull);
+      final checks = records.writes.length;
+
+      if (covered) {
+        final current = t.widget<OutlinedButton>(reload).onPressed!;
+        final navigator = Navigator.of(t.element(reload));
+        navigator.push(
+          MaterialPageRoute<void>(builder: (_) => const Scaffold()),
+        );
+        await t.pumpAndSettle();
+        current();
+        await t.pumpAndSettle();
+        navigator.pop();
+      } else {
+        before();
+      }
+      await t.pumpAndSettle();
+      expect(owner.resultCurrent, isTrue);
+      expect(owner.request, same(request));
+      expect(owner.result, same(result));
+      expect(records.writes, hasLength(checks));
+      await t.tap(review);
+      await t.pumpAndSettle();
+      expect(reviews, 1);
+
+      await t.ensureVisible(reload);
+      await t.tap(reload);
+      await t.pumpAndSettle();
+      expect(owner.request, isNot(same(request)));
+      expect(owner.canCompare, isTrue);
+      expect(owner.resultCurrent, isFalse);
+      expect(owner.lastObserved, same(result));
+      expect(t.widget<OutlinedButton>(review).onPressed, isNull);
+      expect(host.calls, 1);
+      expect(records.writes, everyElement(isEmpty));
+    });
+  }
+
   testWidgets('review action cannot follow a later comparison', (t) async {
     final c = f.controller(ready(), f.Host());
     var calls = 0;
