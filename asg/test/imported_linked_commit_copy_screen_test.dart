@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'imported_linked_commit_context_test.dart' show planningInspection;
 import 'imported_linked_commit_copy_controller_test.dart' as fixture;
+import 'imported_linked_commit_copy_recheck_store_test.dart'
+    show linkedRecheckRecords;
 
 VoidCallback _press(WidgetTester tester, String label) => tester
     .widget<ButtonStyleButton>(
@@ -39,6 +41,78 @@ Future<fixture.CopyRecords> _records(bool recovery) async {
 }
 
 void main() {
+  for (final (action, historyOnly) in [
+    ('Review this saved copy for a read-only recheck', true),
+    ('Open linked proposed-copy history', true),
+    ('Review a separate linked proposed copy', false),
+  ]) {
+    testWidgets('saved receipt requires a verified reload for $action', (
+      t,
+    ) async {
+      await t.binding.setSurfaceSize(const Size(1200, 2600));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      // The receipt remains readable independently of an active Plan.
+      final records = await linkedRecheckRecords();
+      final before = Map.of(records.values);
+      final host = fixture.CopyHost();
+      final owner = ImportedLinkedCommitCopyController(
+        root: '/project',
+        inspection: historyOnly ? null : planningInspection(),
+        store: ImportedLinkedCommitCopyStore(records),
+        host: host,
+      );
+      await t.pumpWidget(
+        MaterialApp(home: ImportedLinkedCommitCopyScreen(controller: owner)),
+      );
+      await t.pumpAndSettle();
+      final button = find.widgetWithText(OutlinedButton, action);
+      final route = ModalRoute.of(t.element(button))!;
+      final receipt = owner.history!;
+      final queued = _press(t, action);
+
+      // A refused transaction leaves even the cached bytes unchanged.
+      records.fail = true;
+      await owner.load();
+      records.fail = false;
+      expect(owner.error, isNotNull);
+      expect(owner.history, same(receipt));
+      queued();
+      expect(route.isCurrent, isTrue);
+      await t.pumpAndSettle();
+      expect(
+        find.text('Last durably confirmed original copy — historical'),
+        findsOneWidget,
+      );
+      expect(t.widget<OutlinedButton>(button).onPressed, isNull);
+
+      _press(t, 'Reload copy inputs and history')();
+      await t.pumpAndSettle();
+      expect(owner.history!.recordJson, receipt.recordJson);
+      expect(owner.canReview, isFalse);
+      queued();
+      expect(route.isCurrent, isTrue);
+
+      // A controller update can retire a press without replacing the receipt.
+      final previous = _press(t, action);
+      owner.invalidateDraft();
+      previous();
+      expect(route.isCurrent, isTrue);
+      await t.pumpAndSettle();
+
+      final fresh = _press(t, action);
+      records.values.remove(ImportedLinkedCommitCopyStore.key(owner.root));
+      fresh();
+      expect(route.isCurrent, isTrue);
+      expect(host.calls, 0);
+      expect(records.updatesSeen.every((entry) => entry.isEmpty), isTrue);
+      records.values[ImportedLinkedCommitCopyStore.key(owner.root)] =
+          receipt.recordJson;
+      expect(records.values, before);
+      await t.pumpWidget(const SizedBox());
+      await owner.cleanupFuture;
+    });
+  }
+
   for (final action in [
     'Reload copy inputs and history',
     'Review original copy',

@@ -44343,3 +44343,9 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     Changing a saved comparison or withdrawing Plan approval in
     another window must prevent an obsolete copy request from
     starting or writing history. Permit a fresh review after recovery.
+  - F17-MAC-A1 / #404. [PR #1719](https://github.com/arpit-it/ASG/pull/1719)
+    merged at 71feb196. [Recovery and copy consent evidence](https://github.com/arpit-it/ASG/issues/404#issuecomment-8279955714).
+    In the saved baseline-copy view keep the last readable receipt
+    visible after a failed refresh. Disable recheck and proposed-copy
+    review until history verifies again. A prior press must stay retired
+    after recovery. A verified receipt remains readable without a Plan.

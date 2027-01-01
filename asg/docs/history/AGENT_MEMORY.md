@@ -31293,3 +31293,16 @@ Those identities alone cannot show whether an earlier button press
 is still valid. A successful historical read is independent of current
 Plan approval. The copy operation still requires its own input checks
 and confirmation.
+
+## 1 January 2027 — Saved baseline-copy receipt verification (#404)
+
+PR #1719 merged at 71feb196. Two reopened comparison tests blocked
+stale copy confirmation, retained the destination and required fresh
+consent. The next two probes showed that a failed copy journal read
+left recheck and proposed-copy navigation enabled.
+
+A refused storage transaction can leave the saved bytes unchanged.
+Verify the receipt independently of preparation eligibility so a
+missing Plan does not hide verified history. Check the current record
+and retire old actions even when the receipt object stays the same.
+The separate destination screens still require their own consent.
