@@ -432,9 +432,10 @@ class _ImportedLinkedDartDiagnosticsScreenState
           OutlinedButton(
             onPressed: c.busy || c.cleanupUncertain
                 ? null
-                : () {
+                : _entry((owner) async {
+                    if (!identical(saved, owner.savedObservation)) return;
                     try {
-                      final advisory = c.advisoryForSavedObservation();
+                      final advisory = owner.advisoryForSavedObservation();
                       if (advisory == null) throw StateError('Unavailable');
                       Navigator.of(context).push(
                         MaterialPageRoute<void>(
@@ -451,7 +452,7 @@ class _ImportedLinkedDartDiagnosticsScreenState
                         ),
                       );
                     }
-                  },
+                  }),
             child: const Text('Ask about saved observation'),
           ),
         ],
