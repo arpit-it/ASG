@@ -32,6 +32,9 @@ class AdvisoryPlanDraftStore {
       );
     }
     final inputs = {
+      // Verify the displayed answer in the same durable read as its source.
+      // Another window can replace it without changing our cached record.
+      ImportedAdvisoryStore.key(root): answerRaw,
       for (final key in [
         ImportedLinkedCommitSourceStore.runtimeKey,
         InspectedFolderStore.key,

@@ -31178,3 +31178,15 @@ Verified #1703 merged at a27b0bc8acee219e76f5f02d1c8a8352120a9287. See PROGRESS 
 ## 1 January 2027 — #404 integration through #1706
 
 Verified #1706 merged at f1221ce1ee0ccdeba8488653efb5df431e50ae0a. See PROGRESS for job and review evidence. Local reviewer decisions are distinct from GitHub COMMENTED reviews. #404 stays open.
+
+## 1 January 2027 — #404 linked plan review and offline retest
+
+PR #1707 merged at 876d087e6dcc640a5f72d97c399b5dff53033e0d.
+A folder shares its last saved answer across observations. Compare its
+context digest on the diagnostics screen and include the answer in the
+durable source check before preparing a draft. Generic history remains
+available. Use ASG_LINKED_FLUTTER_TEST=true as a Dart define for the
+offline title regression in imported_linked_plan_native_test.dart.
+ASG_REAL_INFERENCE=true also runs it with live planning. The fixture
+scripts consent and replacement text. No imported project execution
+permission is added.

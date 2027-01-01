@@ -18,12 +18,8 @@ class AdvisoryPlanDraftController extends BaseController {
     ImportedAdvisoryController owner,
   ) {
     final answer = owner.saved;
-    if (owner.isDisposed ||
-        owner.busy ||
-        owner.cleanupUncertain ||
-        owner.unsaved != null ||
-        answer == null) {
-      throw StateError('Finish or reload the saved advisory answer first.');
+    if (!owner.canReviewDraft || answer == null) {
+      throw StateError('A matching saved advisory answer is required.');
     }
     return AdvisoryPlanDraftController(
       inspection: owner.inspection,

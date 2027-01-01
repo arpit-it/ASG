@@ -145,10 +145,10 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
 
   VoidCallback? _reviewPlanAction(ImportedAdvisoryController owner) {
     final answer = owner.saved;
-    if (answer == null || !owner.canAsk) return null;
+    if (!owner.canReviewDraft) return null;
     return () {
       if (!_currentPage(owner) ||
-          !owner.canAsk ||
+          !owner.canReviewDraft ||
           !identical(answer, owner.saved)) {
         return;
       }
@@ -427,6 +427,10 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
               const Text(
                 'Server-reported identity does not verify loaded weights. This saved answer is not a current-disk check or an approved plan.',
               ),
+              if (c.diagnosticAnswerMismatch)
+                const Text(
+                  'This answer came from a different context. Ask about the displayed observation before reviewing a draft here.',
+                ),
               OutlinedButton(
                 onPressed: _reviewPlanAction(c),
                 child: const Text('Review as plan draft'),

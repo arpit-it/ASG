@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:asg/controllers/imported_linked_commit_copy_controller.dart';
@@ -39,8 +40,66 @@ import 'imported_linked_commit_context_test.dart' show linkedContext;
 import 'imported_linked_plan_save_test.dart'
     show reviewLinkedPlan, original, replacement;
 
+const _manifest =
+    'name: fixture\nenvironment:\n  sdk: ">=3.6.0 <4.0.0"\ndependencies:\n  flutter:\n    sdk: flutter\ndev_dependencies:\n  flutter_test:\n    sdk: flutter\n';
+const _titleTest =
+    "import 'package:flutter_test/flutter_test.dart';\nimport 'package:fixture/main.dart' as app;\nvoid main(){testWidgets('title',(tester)async{app.main();await tester.pump();expect(find.text('After'),findsOneWidget);});}\n";
+
+// Exercise only the three known fixture files. Flutter writes its own metadata
+// in a scratch project, never in the original, baseline or edited copy.
+Future<void> _stageTitleFixture(
+  Directory scratch,
+  String copy, {
+  required bool edited,
+}) async {
+  final expected = {
+    'pubspec.yaml': _manifest,
+    'test/title_test.dart': _titleTest,
+    'lib/main.dart': edited ? replacement : original,
+  };
+  for (final entry in expected.entries) {
+    final bytes = await File('$copy/${entry.key}').readAsBytes();
+    expect(bytes, utf8.encode(entry.value), reason: entry.key);
+    final file = File('${scratch.path}/${entry.key}');
+    if (edited && entry.key != 'lib/main.dart') {
+      expect(await file.readAsBytes(), bytes, reason: entry.key);
+      continue;
+    }
+    await file.parent.create(recursive: true);
+    await file.writeAsBytes(bytes);
+  }
+}
+
+Future<void> _checkTitle(Directory scratch, {required bool edited}) async {
+  Future<ProcessResult> flutter(List<String> arguments) => Process.run(
+    'flutter',
+    ['--no-version-check', ...arguments],
+    workingDirectory: scratch.path,
+  );
+  if (!edited) {
+    final setup = await flutter(['pub', 'get', '--offline']);
+    expect(setup.exitCode, 0, reason: '${setup.stdout}\n${setup.stderr}');
+  }
+  final result = await flutter([
+    'test',
+    '--no-pub',
+    '--reporter=expanded',
+    '--timeout=30s',
+    'test/title_test.dart',
+  ]);
+  final output = '${result.stdout}\n${result.stderr}';
+  expect(result.exitCode, edited ? 0 : 1, reason: output);
+  if (edited) {
+    expect(output, contains('+1: All tests passed!'));
+  } else {
+    expect(output, contains('Found 0 widgets with text "After"'));
+    expect(output, contains('test/title_test.dart: title'));
+  }
+}
+
 void main() {
   const live = bool.fromEnvironment('ASG_REAL_INFERENCE');
+  const checkTitle = live || bool.fromEnvironment('ASG_LINKED_FLUTTER_TEST');
   // Keep the opt-in run visible to the serial macOS live test selector.
   const prefix = live ? 'real local Qwen: ' : '';
   testWidgets(
@@ -87,13 +146,10 @@ void main() {
         await git(['init', '-q']);
         await Directory('${repo.path}/lib').create();
         await File('${repo.path}/lib/main.dart').writeAsString(original);
-        await File('${repo.path}/pubspec.yaml').writeAsString(
-          'name: fixture\nenvironment:\n  sdk: ">=3.6.0 <4.0.0"\ndependencies:\n  flutter:\n    sdk: flutter\ndev_dependencies:\n  flutter_test:\n    sdk: flutter\n',
-        );
+        await File('${repo.path}/pubspec.yaml').writeAsString(_manifest);
         await Directory('${repo.path}/test').create();
-        await File('${repo.path}/test/title_test.dart').writeAsString(
-          "import 'package:flutter_test/flutter_test.dart';\nimport 'package:fixture/main.dart' as app;\nvoid main(){testWidgets('title',(tester)async{app.main();await tester.pump();expect(find.text('After'),findsOneWidget);});}\n",
-        );
+        await File('${repo.path}/test/title_test.dart')
+            .writeAsString(_titleTest);
         await git(['add', 'lib', 'test', 'pubspec.yaml']);
         await git(['commit', '-qm', 'fixture']);
         await git(['worktree', 'add', '--detach', root, 'HEAD']);
@@ -196,6 +252,9 @@ void main() {
           await copyOwner.cleanupFuture;
         }
         final copy = copies.lastPrepared!.observation!;
+        final scratch = await Directory('$dest-check').create();
+        await _stageTitleFixture(scratch, copy.copyPath!, edited: false);
+        if (checkTitle) await _checkTitle(scratch, edited: false);
         final destination = await Directory('$dest-edited').create();
         final editOwner = ImportedLinkedCommitEditController(
           root: root,
@@ -263,6 +322,8 @@ void main() {
           }
         }
 
+        await _stageTitleFixture(scratch, edited.copyPath!, edited: true);
+        if (checkTitle) await _checkTitle(scratch, edited: true);
         await verify('2', 'matching');
         final candidate = File('${edited.copyPath}/lib/main.dart');
         final lastGood = await candidate.readAsBytes();
