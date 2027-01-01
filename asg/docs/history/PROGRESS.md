@@ -43102,3 +43102,21 @@ remain open. These observations predate the pending Retry change.
   visible, disable both actions and reject queued presses after reload
   or removal of the receipt. The selected 315 Flutter cases passed.
   The tests do not establish packaged or live model acceptance.
+
+## 1 January 2027 — Verified proposed-copy comparison (#404)
+
+- PR #1720 reviewed head c93a573c60260c2e3e0c5ca0dc8a5dbfab855b52.
+  [Fresh review](https://github.com/arpit-it/ASG/pull/1720#pullrequestreview-6583061405)
+  was COMMENTED on GitHub. Local review accepted the revision.
+  [CI 53132559714](https://github.com/arpit-it/ASG/actions/runs/53132559714)
+  passed scope 164532157798, focused 164532523388, Flutter
+  164533357652 and Python 164533357509. Protected merge
+  a9427816b14870e4686c1161c19d40f1cddc9e0b matched reviewed tree
+  d2269f493dc82389aeb5b258e2508799f20b7b83. [Main build 164533510032](https://github.com/arpit-it/ASG/actions/runs/53133000678/job/164533510032)
+  passed. The scripted disposable Git and Flutter title test passed
+  on the reviewed revision. [Post-merge probes](https://github.com/arpit-it/ASG/issues/404#issuecomment-8280166395).
+- Both proposed-copy tests reproduced stale Compare navigation
+  before the fix. They now require a disabled action after failure
+  and a fresh press after restoration, with no host calls or writes.
+  All 306 selected Flutter tests passed, with clean analysis and format.
+  Packaged and live model acceptance remain separate.

@@ -16,6 +16,8 @@ import 'imported_linked_commit_copy_recheck_controller_test.dart'
     show LinkedRecheckHost;
 import 'imported_linked_commit_proposal_state_test.dart' show changeInput;
 import 'imported_commit_copy_screen_test.dart' show reveal;
+import 'imported_linked_commit_edit_comparison_store_test.dart' show ready;
+import 'imported_linked_commit_edit_comparison_request_test.dart' show intent;
 
 Future<void> read(WidgetTester t) async {
   await reveal(t, find.byType(TextField));
@@ -55,6 +57,92 @@ class _Picker implements FolderPicker {
 }
 
 void main() {
+  for (final refused in [true, false]) {
+    testWidgets(
+      'compare receipt after ${refused ? "verification refusal" : "corrupt history"}',
+      (t) async {
+        await t.binding.setSurfaceSize(const Size(1200, 2600));
+        addTearDown(() => t.binding.setSurfaceSize(null));
+        final records = ready();
+        final before = Map.of(records.values);
+        final root = intent().root;
+        final key = ImportedLinkedCommitEditStore.key(root);
+        final host = LinkedEditHost();
+        final reader = LinkedRecheckHost();
+        final c = ImportedLinkedCommitEditController(
+          root: root,
+          host: host,
+          reader: reader,
+          store: ImportedLinkedCommitEditStore(
+            records,
+            journalRunner: (job) async => runLinkedEditJournalJob(job),
+          ),
+        );
+        final compared = <String>[];
+        await t.pumpWidget(
+          MaterialApp(
+            home: ImportedLinkedCommitEditScreen(
+              controller: c,
+              onCompare: (record, id) {
+                expect(record.recordJson, before[key]);
+                compared.add(id);
+              },
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        expect(c.error, isNull);
+        final history = c.history!;
+        final attempt = history.lastPrepared!.request.attemptId;
+        final button = find.widgetWithText(
+          OutlinedButton,
+          'Compare saved linked proposed copy',
+        );
+        VoidCallback? current() => t.widget<OutlinedButton>(button).onPressed;
+        final queued = current()!;
+        if (refused) {
+          records.beforeCommit = () => throw StateError('refused');
+        } else {
+          records.values[key] = '{';
+        }
+        await c.load();
+        expect(c.error, isNotNull);
+        expect(c.history, same(history));
+        records.beforeCommit = null;
+        records.values[key] = before[key]!;
+        queued();
+        expect(compared, isEmpty);
+        await t.pumpAndSettle();
+        expect(
+          find.text('Last durably confirmed proposed copy — historical'),
+          findsOneWidget,
+        );
+        expect(current(), isNull);
+
+        await c.load();
+        await t.pumpAndSettle();
+        expect(c.error, isNull);
+        expect(c.history!.recordJson, history.recordJson);
+        queued();
+        expect(compared, isEmpty);
+        current()!();
+        expect(compared, [attempt]);
+
+        final fresh = current()!;
+        records.values.remove(key);
+        fresh();
+        expect(compared, [attempt]);
+        records.values[key] = before[key]!;
+        await t.pumpWidget(const SizedBox());
+        await c.cleanupFuture;
+        expect(host.calls, 0);
+        expect(reader.calls, 0);
+        expect(records.values, before);
+        expect(records.writes.every((row) => row.isEmpty), isTrue);
+      },
+    );
+  }
+
   const choose = 'Choose folder';
   for (final label in [choose, 'Reload proposal inputs and history']) {
     for (final scenario in ['earlier review', 'covered page']) {

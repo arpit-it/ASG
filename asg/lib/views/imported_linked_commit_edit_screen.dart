@@ -276,16 +276,13 @@ class _ImportedLinkedCommitEditScreenState
   VoidCallback? _compareAction(ImportedLinkedCommitEditRecord history) {
     final owner = c;
     final compare = widget.onCompare;
-    bool available() =>
-        !owner.busy &&
-        !owner.cleanupUncertain &&
-        !history.needsRecovery &&
-        identical(owner.history, history);
-    if (compare == null || !available()) return null;
+    final revision = owner.operationRevision;
+    if (compare == null || !owner.canCompareReceipt(history)) return null;
     return () {
       if (_showing(owner) &&
           identical(compare, widget.onCompare) &&
-          available()) {
+          revision == owner.operationRevision &&
+          owner.canCompareReceipt(history)) {
         compare(history, history.lastPrepared!.request.attemptId);
       }
     };
