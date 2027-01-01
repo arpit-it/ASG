@@ -44274,3 +44274,11 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     in a new isolated copy. Preserve the source and failed copy.
     After a failed or empty reload, ignore queued Save and Reload
     actions. Keep local edits and allow a fresh decision.
+  - F17-MAC-A1 and F17-MAC-I1 / #404. [PR #1711](https://github.com/arpit-it/ASG/pull/1711)
+    merged at 3ba0b1e5. Exact advisory draft decisions and failed or
+    empty plan reloads passed focused tests. The two isolated live
+    workflows used scripted consent and fixed edits.
+  - F17-MAC-A1 / #404, in progress. Preserve a matching linked edit
+    comparison when an older Reload action fires or another page
+    covers the review. A deliberate reload from the current page
+    must require a new comparison before SDK review.
