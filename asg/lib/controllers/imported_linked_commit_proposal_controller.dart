@@ -48,6 +48,9 @@ class ImportedLinkedCommitProposalController extends BaseController {
   bool _busy = false, _ready = false, _stale = false;
   bool _stopped = false, _consumed = false;
   Object? _lease;
+  // Retire queued controls even if a failed or empty load retained the
+  // same history. Typing alone must not retire the first Preview tap.
+  int get operationRevision => _generation;
   bool get canStop => !isDisposed && _busy && !_stopped;
 
   /// A later load, preview or save can start before Stop repaints.
@@ -76,6 +79,27 @@ class ImportedLinkedCommitProposalController extends BaseController {
   String? _savedRaw, _historyError;
   ImportedLinkedCommitProposalRecord? get saved => _saved;
   String? get historyError => _historyError;
+
+  // Historical comparisons are independent of the current Plan. A failed
+  // refresh can keep the last record visible without making it actionable.
+  bool get canReviewSavedCopy {
+    if (isDisposed ||
+        _busy ||
+        _historyError != null ||
+        _saved == null ||
+        _savedRaw == null) {
+      return false;
+    }
+    try {
+      store.requireInputs({
+        ImportedLinkedCommitProposalStore.key(root): _savedRaw,
+      });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   bool get canSave =>
       canPreview &&
       !_consumed &&
@@ -138,9 +162,9 @@ class ImportedLinkedCommitProposalController extends BaseController {
     _stale = _proposal != null;
     update();
     try {
-      _alive(generation);
-      _lease = store.acquire();
       try {
+        _alive(generation);
+        _lease = store.acquire();
         final refresh = store.refreshHistory(root);
         if (refresh != null) {
           await refresh;

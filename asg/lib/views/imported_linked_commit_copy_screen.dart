@@ -33,6 +33,10 @@ class _ImportedLinkedCommitCopyScreenState
   final _destination = TextEditingController();
   String _lastDestination = '';
   int _fieldRevision = 0;
+  int _actionRevision = 0;
+
+  // A failed reload can leave both history and the current draft unchanged.
+  void _retireActions() => _actionRevision++;
 
   void _destinationChanged() {
     if (_destination.text == _lastDestination) return;
@@ -45,6 +49,7 @@ class _ImportedLinkedCommitCopyScreenState
   @override
   void initState() {
     super.initState();
+    c.addListener(_retireActions);
     _destination.addListener(_destinationChanged);
     unawaited(c.load());
   }
@@ -54,7 +59,9 @@ class _ImportedLinkedCommitCopyScreenState
     super.didUpdateWidget(old);
     if (!identical(old.controller, c)) {
       _prompt.retire();
+      old.controller.removeListener(_retireActions);
       old.controller.dispose();
+      c.addListener(_retireActions);
       _lastDestination = '';
       _destination.clear();
       unawaited(c.load());
@@ -64,6 +71,7 @@ class _ImportedLinkedCommitCopyScreenState
   @override
   void dispose() {
     _prompt.retire();
+    c.removeListener(_retireActions);
     _destination.dispose();
     c.dispose();
     super.dispose();
@@ -333,17 +341,21 @@ class _ImportedLinkedCommitCopyScreenState
           proposal = owner.currentProposal;
       // Destination edits can leave the draft unchanged, including null.
       final revision = _fieldRevision;
+      final action = _actionRevision;
       bool currentDraft() => _showing(owner) && identical(owner.draft, draft);
       bool currentField() => currentDraft() && revision == _fieldRevision;
+      bool canStart() => action == _actionRevision && currentField();
 
       Future<void> reload() async {
-        if (currentDraft() && identical(owner.history, history)) {
+        if (canStart() && identical(owner.history, history)) {
           await owner.load();
         }
       }
 
       Future<void> pick() async {
-        if (!currentField() || !owner.canPick) return;
+        if (!canStart() || !owner.canPick) return;
+        // The picker itself notifies while running. Its result still belongs
+        // to the same visible field unless that field or its owner changed.
         final value = await owner.pickDestination();
         if (value != null && currentField()) {
           _destination.text = value;
@@ -351,7 +363,7 @@ class _ImportedLinkedCommitCopyScreenState
       }
 
       Future<void> review() async {
-        if (currentField() && owner.canReview) {
+        if (canStart() && owner.canReview) {
           await owner.review(_destination.text);
         }
       }

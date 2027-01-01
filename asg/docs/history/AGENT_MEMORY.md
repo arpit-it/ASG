@@ -31279,3 +31279,17 @@ The opt-in macOS linked-plan fixture needs ASG_PUBLISHER_SDK to
 exercise the SDK and saved observation. With ASG_REAL_INFERENCE=true
 and ASG_FLUTTER_SDK it also checks the title and the live answer.
 The review decisions and title replacement are fixed test inputs.
+
+## 1 January 2027 — Recovering a saved linked comparison (#404)
+
+PR #1718 merged at 76ba1bfc. The isolated Flutter title check passed
+while the separate selected-file check reported an incomplete import.
+The live tests used scripted choices and fixed edits. Packaged
+acceptance is still open.
+
+A failed history read can retain the same comparison object. A failed
+copy reload can also retain an empty draft and the same destination.
+Those identities alone cannot show whether an earlier button press
+is still valid. A successful historical read is independent of current
+Plan approval. The copy operation still requires its own input checks
+and confirmation.
