@@ -98,6 +98,12 @@ class HeldLinkedEditStore extends ImportedLinkedCommitEditStore {
   bool recovered = false;
   @override
   Object acquire() => acquired = super.acquire();
+  @override
+  Future<void>? refresh(String root, {required bool includeReview}) =>
+      hold == 'refresh'
+      ? waitFrame('refresh')
+      : super.refresh(root, includeReview: includeReview);
+
   Future<void> waitFrame(String frame) async {
     if (hold == frame) {
       entered = frame;
@@ -113,6 +119,7 @@ class HeldLinkedEditStore extends ImportedLinkedCommitEditStore {
   }) async {
     await waitFrame('verify');
     await super.verify(inputs, alive, lease: lease);
+    if (inputs.length > 1) await waitFrame('inputs');
   }
 
   @override
@@ -285,6 +292,75 @@ void main() {
     expect(c.canPrepare, isFalse);
     expect(store.readBusy, isFalse);
   });
+
+  for (final (phase, recovery) in [
+    ('refresh', false),
+    ('verify', true),
+    ('inputs', false),
+    ('inputs', true),
+  ]) {
+    test(
+      'Stop reload at $phase revokes edit actions recovery=$recovery',
+      () async {
+        final fixture = await readyOriginalCopy();
+        final store = HeldLinkedEditStore(fixture.records);
+        final host = LinkedEditHost(), reader = LinkedRecheckHost();
+        final c = heldLinkedEdit(fixture.records, host, reader, store);
+        addTearDown(c.dispose);
+        await c.load();
+        await linkedReview(c);
+        host.fail = recovery;
+        final draft = c.draft!;
+        await c.prepare(draft);
+        final previous = c.history!, reported = c.reported;
+        expect(previous.needsRecovery, recovery);
+        expect(c.canAcknowledge, recovery);
+        expect(c.canCompareReceipt(previous), !recovery);
+        final before = Map.of(fixture.records.values);
+        store.hold = phase;
+        store.fence = Completer<void>();
+        final pending = c.load();
+        late Future<void> Function() stop;
+        try {
+          await waitHeld(() => store.entered == phase);
+          expect(c.canStop, isTrue);
+          stop = c.stopAction!;
+          await stop();
+          expect(c.stopAction, isNull);
+          expect(c.busy, isTrue);
+          store.requireLease(store.acquired!);
+        } finally {
+          store.fence!.complete();
+          await pending;
+        }
+        expect(store.readBusy, isFalse);
+        expect(c.error, contains('stopped'));
+        expect(c.history, same(previous));
+        expect(c.reported, same(reported));
+        expect(c.readReview, isNull);
+        expect(c.canCompareReceipt(previous), isFalse);
+        expect(c.canAcknowledge, isFalse);
+        expect(c.canReview, isFalse);
+        expect(c.canPrepare, isFalse);
+        await c.acknowledge(previous, inspectedAndStopped: true);
+        await c.prepare(draft);
+        expect(fixture.records.values, before);
+
+        store.hold = null;
+        final retry = c.load();
+        await stop();
+        await retry;
+        expect(c.error, isNull);
+        expect(c.canAcknowledge, recovery);
+        expect(c.canCompareReceipt(c.history!), !recovery);
+        expect(c.canReview, !recovery);
+        expect(c.canPrepare, isFalse);
+        expect((host.calls, reader.calls), (1, 1));
+        expect((host.cancels, reader.cancels), (0, 0));
+        expect(fixture.records.values, before);
+      },
+    );
+  }
 
   for (final fromReview in [false, true]) {
     test(

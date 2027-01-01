@@ -16,6 +16,8 @@ import '../services/imported_linked_commit_edit_store.dart';
 import '../services/imported_linked_commit_edit_host.dart';
 import 'base_controller.dart';
 
+enum _EditOperation { reload, review, prepare }
+
 class ImportedLinkedCommitEditController extends BaseController {
   ImportedLinkedCommitEditController({
     required this.root,
@@ -42,8 +44,10 @@ class ImportedLinkedCommitEditController extends BaseController {
   final ImportedLinkedCommitEditStore store;
   final ImportedLinkedCommitEditHost host;
   final ImportedLinkedCommitCopyRecheckHost reader;
-  bool _reading = false, _cleanupUncertain = false;
-  bool get reviewing => _reading;
+  _EditOperation? _operation;
+  bool get reloading => _operation == _EditOperation.reload;
+  bool get reviewing => _operation == _EditOperation.review;
+  bool _cleanupUncertain = false;
   final DateTime Function() _clock;
   final String Function() _attemptId;
   ImportedLinkedCommitEditRecord? _history;
@@ -72,11 +76,7 @@ class ImportedLinkedCommitEditController extends BaseController {
     }
   }
 
-  bool _busy = false,
-      _ready = false,
-      _stopped = false,
-      _stale = false,
-      _copying = false;
+  bool _busy = false, _ready = false, _stopped = false, _stale = false;
   bool _operationPending = false,
       _cancelPending = false,
       _disposePending = false;
@@ -94,11 +94,7 @@ class ImportedLinkedCommitEditController extends BaseController {
       _cleanupUncertain || !host.cleanupConfirmed || !reader.cleanupConfirmed;
   bool get workerBlocked => store.readBusy && _lease == null;
   bool get canStop =>
-      !isDisposed &&
-      _busy &&
-      (_copying || _reading) &&
-      _lease != null &&
-      !_stopped;
+      !isDisposed && _busy && _operation != null && _lease != null && !_stopped;
 
   // A failed reload can leave the last receipt and its cached bytes unchanged.
   // Verify history separately so viewing it does not depend on a current Plan.
@@ -150,6 +146,7 @@ class ImportedLinkedCommitEditController extends BaseController {
       !busy &&
       !cleanupUncertain &&
       !store.readBusy &&
+      _historyVerified &&
       (_history?.needsRecovery ?? false);
   static String _nonce() {
     final random = Random.secure();
@@ -182,6 +179,8 @@ class ImportedLinkedCommitEditController extends BaseController {
 
   Future<void> load() async {
     if (isDisposed || busy || _lease != null || cleanupUncertain) return;
+    ImportedLinkedCommitEditRecord? verifiedHistory;
+    _operation = _EditOperation.reload;
     _operationPending = true;
     final generation = ++_generation;
     _busy = true;
@@ -191,10 +190,10 @@ class ImportedLinkedCommitEditController extends BaseController {
     _stopped = false;
     _error = null;
     _stale = _draft != null;
-    update();
     try {
-      _success(generation);
       _lease = store.acquire();
+      update();
+      _success(generation);
       final refresh = store.refresh(root, includeReview: !historyOnly);
       if (refresh != null) {
         await refresh;
@@ -210,8 +209,7 @@ class ImportedLinkedCommitEditController extends BaseController {
         lease: _lease!,
       );
       _success(generation);
-      _history = history.record;
-      _historyVerified = true;
+      verifiedHistory = history.record;
       if (historyOnly) return;
       final selected = await store.read(
         inspection!,
@@ -232,12 +230,20 @@ class ImportedLinkedCommitEditController extends BaseController {
       );
       _success(generation);
       _selected = selected;
-      _history = selected.history;
+      verifiedHistory = selected.history;
       _ready = true;
     } catch (_) {
-      if (!isDisposed) _error = 'Saved proposed-copy inputs or history could not be loaded. Existing history is retained. Review the committed plan and runtime, then reload or reopen the app.';
+      if (!isDisposed && !_stopped) {
+        _error = 'Saved proposed-copy inputs or history could not be loaded. Existing history is retained. Review the committed plan and runtime, then reload or reopen the app.';
+      }
     } finally {
-      await _settleWorkers();
+      // A failed Plan check can still leave independently verified history.
+      // Stop retires both decisions, even after history verification finished.
+      if (!isDisposed && !_stopped && verifiedHistory != null) {
+        _history = verifiedHistory;
+        _historyVerified = true;
+      }
+      _operation = null;
       _operationPending = false;
       _busy = false;
       _releaseIfSafe();
@@ -297,7 +303,7 @@ class ImportedLinkedCommitEditController extends BaseController {
     _operationPending = true;
     final generation = ++_generation;
     _busy = true;
-    _reading = true;
+    _operation = _EditOperation.review;
     _stopped = false;
     _error = null;
     _stale = _draft != null;
@@ -365,7 +371,7 @@ class ImportedLinkedCommitEditController extends BaseController {
     } finally {
       await _settleWorkers();
       _operationPending = false;
-      _reading = false;
+      _operation = null;
       _busy = false;
       _releaseIfSafe();
       update();
@@ -380,7 +386,7 @@ class ImportedLinkedCommitEditController extends BaseController {
     }
     // A receipt can retain ownership even when both hosts report clean.
     if (!isDisposed && cleanupUncertain) {
-      _error = _copying
+      _error = _operation == _EditOperation.prepare
           ? 'Copy worker cleanup is unconfirmed. Inspect the reported run or destination and reconcile the worker before reopening. New copies remain blocked.'
           : 'Review worker cleanup is unconfirmed. Reconcile the worker before reopening. New reviews remain blocked.';
     }
@@ -412,7 +418,7 @@ class ImportedLinkedCommitEditController extends BaseController {
       }
     }
 
-    _copying = true;
+    _operation = _EditOperation.prepare;
     _stale = true; // Consume this exact review before any admission await.
     _busy = true;
     _stopped = false;
@@ -497,14 +503,14 @@ class ImportedLinkedCommitEditController extends BaseController {
     } finally {
       await _settleWorkers();
       _operationPending = false;
-      _copying = false;
+      _operation = null;
       _busy = false;
       _releaseIfSafe();
       update();
     }
   }
 
-  /// A later review or copy can start before the previous Stop button repaints.
+  /// Another operation can start before the previous Stop button repaints.
   Future<void> Function()? get stopAction {
     if (!canStop) return null;
     final generation = _generation;
@@ -516,6 +522,13 @@ class ImportedLinkedCommitEditController extends BaseController {
   Future<void> stop() async {
     if (!canStop) return;
     _stopped = true;
+    if (reloading) {
+      // No native worker started. Keep the lease until the read settles.
+      _error =
+          'Reload stopped. Reload proposal inputs and history to continue.';
+      update();
+      return;
+    }
     await _cancelOwned(notify: true);
   }
 
@@ -524,8 +537,7 @@ class ImportedLinkedCommitEditController extends BaseController {
     if (lease == null ||
         _operationPending ||
         _busy ||
-        _copying ||
-        _reading ||
+        _operation != null ||
         _cancelPending ||
         _disposePending ||
         cleanupUncertain) {

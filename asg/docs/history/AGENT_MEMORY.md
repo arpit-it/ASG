@@ -31402,3 +31402,12 @@ first window. On an explicit comparison review read the original
 together with the Plan. Include the same original in the existing
 copy input transactions. History-only views still read just history.
 Reload must never grant permission to reuse an old preview or copy.
+
+## 1 January 2027 — Proposed copy reload (#404)
+
+The proposed copy screen reloads stored inputs before starting any
+native worker. Stop on that screen retires the read and holds the
+lease until it settles. It leaves the prior receipt available for
+display. A fresh load must independently verify the journal before
+allowing comparison or recovery. Native review and copy still have
+their own cancellation and cleanup paths.
