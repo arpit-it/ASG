@@ -138,6 +138,11 @@ class ImportedLinkedCommitEditComparisonController extends BaseController {
     try {
       _success(generation);
       _lease = store.acquire();
+      final refresh = store.refresh(root);
+      if (refresh != null) {
+        await refresh;
+        _success(generation);
+      }
       final selected = await store.read(
         root,
         lease: _lease!,

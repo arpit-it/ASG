@@ -129,6 +129,13 @@ class ImportedLinkedCommitEditStore {
   void requireInputs(Map<String, String?> inputs) =>
       _copies.requireInputs(inputs);
 
+  Future<void>? refresh(String root, {required bool includeReview}) {
+    final storage = records;
+    return storage is LinkedEditStorage
+        ? storage.refreshLinkedEdit(root, includeReview: includeReview)
+        : null;
+  }
+
   Future<ImportedLinkedCommitEditHistory> history(
     String root, {
     void Function()? alive,

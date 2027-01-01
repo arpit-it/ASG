@@ -23,6 +23,9 @@ class ImportedLinkedCommitCopyRecheckStore {
   static const runtimeKey = 'studio.runtimeSetup.v1';
   ImportedLinkedCommitCopyStore get _copies =>
       ImportedLinkedCommitCopyStore(records);
+  Future<void>? refresh(String root) =>
+      _copies.refresh(root, includeReview: false);
+
   bool get readBusy => _copies.readBusy;
   Object acquire() => _copies.acquire();
   void release(Object token) => _copies.release(token);

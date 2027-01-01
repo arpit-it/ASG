@@ -175,6 +175,11 @@ class ImportedJointCommitEditComparisonController extends BaseController {
     try {
       _success(generation);
       _lease = store.acquire();
+      final refresh = store.refreshReview(root);
+      if (refresh != null) {
+        await refresh;
+        _success(generation);
+      }
       final selected = await store.read(
         root,
         lease: _lease!,
