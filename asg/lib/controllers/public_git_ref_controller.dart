@@ -225,12 +225,14 @@ class PublicGitRefController extends BaseController {
       _observation = value;
       _saveReview = snapshot;
       _canSave = true;
-    } catch (_) {
+    } catch (error) {
       if (!isDisposed && generation == _generation) {
-        _error = _localRead
-            ? 'Could not verify the workspace or saved branch. Reload saved history before reviewing again.'
-            : 'Public branch review failed or is unavailable. Any previous reading and saved selection remain unchanged.';
-        if (!_localRead) _settle();
+        if (_localRead) {
+          _error = 'Could not verify the workspace or saved branch. Reload saved history before reviewing again.';
+        } else {
+          _error = error is PublicBranchReadFailure ? error.message : 'Public branch review failed or is unavailable. Any previous reading and saved selection remain unchanged.';
+          _settle();
+        }
         update();
       }
     } finally {

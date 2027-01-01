@@ -43448,3 +43448,23 @@ After the fix 413 related Flutter tests, three opt-in native host cases,
 analysis, formatting and 114 CI policy tests passed. The published head
 passed the 95 focused regressions and 38 native baseline, deadline,
 Stop and captured-identity checks. No authenticated remote was used.
+
+## 1 January 2027 — Reuse an explicitly saved branch (#404)
+
+[Verification](https://github.com/arpit-it/ASG/issues/404#issuecomment-8286064588) covers the saved public branch form.
+The reviewer accepted the exact head locally. GitHub recorded a comment.
+Required checks passed with zero unresolved threads. Signed main matched
+tree ab59c90fa0ae3d9c4dcbf82e33c028f97199aa09. Job IDs cover scope, selected
+regressions, Flutter and Python in that order.
+
+| PR | Tested head | Fresh review | Passing CI jobs | Merge | Main build |
+| --- | --- | --- | --- | --- | --- |
+| [#1736](https://github.com/arpit-it/ASG/pull/1736) | cb86da82c1703b2123f520dba321c618c01f31fd | [COMMENTED](https://github.com/arpit-it/ASG/pull/1736#pullrequestreview-6584743936) | [164644116369, 164644625006, 164645629654, 164645629587](https://github.com/arpit-it/ASG/actions/runs/53168238426) | 715cdee27549a99e568e63194b574b1bb25931a8 | [164645876850](https://github.com/arpit-it/ASG/actions/runs/53168791102/job/164645876850) |
+
+Analysis, formatting, 145 related tests and 114 policy checks passed.
+The published head passed 35 focused cases. A two-window widget test
+blocked stale dispatch and preserved the draft through reload. Four real
+database opens with controlled HTTP verified that a mismatched reply
+retains the old tip and a new Save invalidates the old linked target.
+On signed main 117 public branch cases and two connector response
+replays passed. Direct in-app network validation remains open.
