@@ -42834,3 +42834,20 @@ remain open. These observations predate the pending Retry change.
 - Reproduced four unwanted reads on saved history and three on the
   active advisory page. Guarded reloads passed 66 focused tests and
   Flutter analysis. No change to model consent or Stop.
+
+## 1 January 2027 — #404 diagnostic source identity
+
+- #1709 reviewed 71d74703775258ce318d837f3e183f912357e577 against
+  9442b463ddb8de2ab469242205966dadb61ce6c9. Local approval, GitHub
+  COMMENTED 6581413851. Run 53097122822 passed scope 164421529948,
+  focused 164421864316, Flutter 164422530298 and Python 164422530376.
+  Merge b6246d19f8d37efe23dae49ce6bf0f47ecb8c40f matched reviewed tree
+  4f975ef2ae587554b8079f4bf6ddf83825df441b. Main build 164422667286 passed.
+- On that merge, one Qwen3.8-27B-4bit MLX/Metal worker passed nine
+  source and repair cases and fifteen other live Flutter cases with
+  no skips. See [the exact matrix](https://github.com/arpit-it/ASG/issues/404#issuecomment-8274705511).
+  Packaged imported-repository repair and physical reboot remain open.
+- Four screen tests reproduced missing saved-file identification.
+  The revised history, advisory and consent screens passed analysis
+  and 157 focused tests, including another edit at the same path,
+  another receipt for the same request and cancellation at 360 px.

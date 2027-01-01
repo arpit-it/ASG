@@ -103,6 +103,15 @@ void main() {
     await t.pumpWidget(
       MaterialApp(home: ImportedAdvisoryScreen(controller: f.controller)),
     );
+    final source = f.context.saved.request.comparison;
+    final details = [
+      'Saved file: ${source.selectedPath}',
+      'Source commit: ${source.commit}',
+      'Edited file SHA-256: ${source.afterHash}',
+    ];
+    for (final label in details) {
+      expect(find.text(label), findsOneWidget);
+    }
     await t.scrollUntilVisible(
       find.byType(TextField),
       200,
@@ -120,6 +129,15 @@ void main() {
       find.textContaining('saved selected source and diagnostic findings'),
       findsOneWidget,
     );
+    for (final label in details) {
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text(label),
+        ),
+        findsOneWidget,
+      );
+    }
     expect(f.provider.calls, 0);
     await t.tap(find.text('Cancel'));
     await t.pumpAndSettle();

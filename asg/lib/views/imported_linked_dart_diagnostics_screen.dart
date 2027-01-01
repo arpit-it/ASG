@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../controllers/imported_linked_dart_diagnostics_controller.dart';
 import '../models/imported_linked_dart_diagnostics.dart';
 import 'imported_advisory_screen.dart';
+import 'saved_diagnostic_source.dart';
 
 class ImportedLinkedDartDiagnosticsScreen extends StatefulWidget {
   const ImportedLinkedDartDiagnosticsScreen({
@@ -429,6 +430,11 @@ class _ImportedLinkedDartDiagnosticsScreenState
         if (c.savedObservation case final saved?) ...[
           const Divider(),
           const Text('Saved historical observation'),
+          if (c.savedComparisonDiffers)
+            const Text(
+              'These saved findings come from a different comparison. Check the saved file and version before asking about them.',
+            ),
+          SavedDiagnosticSource(saved: saved),
           const Text(
             'Retained after separate save confirmation. Historical provenance does not restore review consent, SDK trust or execution authority.',
           ),

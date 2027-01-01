@@ -198,6 +198,15 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
   bool _saving = false;
   bool _reloadingHistory = false;
   SavedLinkedDartObservation? get savedObservation => _savedObservation;
+
+  // A second comparison can produce a new receipt for the very same edit.
+  bool get savedComparisonDiffers {
+    final review = _savedObservation?.request.sdkReviewRequest;
+    return review != null &&
+        (review.comparison.requestJson != compared.requestJson ||
+            review.comparisonObservation.recordJson != observation.recordJson);
+  }
+
   String? get savedHistoryError => _savedHistoryError;
   String? get saveError => _saveError;
   bool get saving => _saving;
