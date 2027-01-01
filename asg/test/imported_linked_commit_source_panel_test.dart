@@ -250,6 +250,53 @@ void main() {
     });
   }
 
+  for (final (action, title) in [
+    (plan, 'Review linked-source planning?'),
+    ('Ask about committed source', 'Imported project advisory question'),
+    (
+      'Ask with repository documents',
+      'Review source with repository documents',
+    ),
+  ]) {
+    testWidgets('queued $action cannot follow a replacement read', (t) async {
+      final (owner, host) = await mount(t, observed: true);
+      final prior = owner.observation;
+      final queued = entry(t, action);
+      // Read the same commit and paths again before the buttons rebuild.
+      await readSource(owner);
+      final latest = owner.observation;
+      expect(latest, isNot(same(prior)));
+      expect(owner.observationCurrent, isTrue);
+      queued();
+      await t.pumpAndSettle();
+      expect(find.text(title), findsNothing);
+      expect(owner.confirming, isFalse);
+      expect(owner.store.readBusy, isFalse);
+
+      await t.ensureVisible(find.text(action));
+      await t.tap(find.text(action));
+      await t.pumpAndSettle();
+      expect(find.text(title), findsOneWidget);
+      if (action == plan) {
+        expect(
+          find.text('Source request SHA-256: ${owner.resultRequest!.digest}'),
+          findsOneWidget,
+        );
+        await t.tap(find.text('Cancel'));
+      } else {
+        await t.pageBack();
+      }
+      await t.pumpAndSettle();
+      expect(find.text(title), findsNothing);
+      expect(owner.observation, same(latest));
+      expect(owner.canPreparePlanning, isTrue);
+      expect(owner.canCreateAdvisory, isTrue);
+      expect(owner.store.readBusy, isFalse);
+      expect(host.calls, 2);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+
   for (final action in [target, source, plan]) {
     testWidgets('queued $action stays with the rendered owner', (t) async {
       final (old, _) = await mount(t, observed: action == plan);

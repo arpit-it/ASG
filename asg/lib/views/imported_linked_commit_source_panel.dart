@@ -110,6 +110,14 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
     };
   }
 
+  VoidCallback _observationEntry(VoidCallback action) {
+    // A new read can replace the displayed evidence on the same panel.
+    final displayed = controller.observation;
+    return _entry(() {
+      if (identical(displayed, controller.observation)) action();
+    });
+  }
+
   void _answer(BuildContext dialog, bool approved) {
     // The dismissed dialog can still be mounted while a new one is visible.
     if (dialog.mounted && ModalRoute.of(dialog)?.isCurrent == true) {
@@ -504,14 +512,14 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
               if (widget.inspection != null)
                 OutlinedButton(
                   onPressed: controller.canCreateAdvisory
-                      ? _entry(_advisory)
+                      ? _observationEntry(_advisory)
                       : null,
                   child: const Text('Ask about committed source'),
                 ),
               if (widget.inspection != null)
                 OutlinedButton(
                   onPressed: controller.canCreateAdvisory
-                      ? _entry(_jointAdvisory)
+                      ? _observationEntry(_jointAdvisory)
                       : null,
                   child: const Text('Ask with repository documents'),
                 ),
@@ -520,7 +528,7 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
                   controller.observation?.observed == true)
                 OutlinedButton(
                   onPressed: controller.canPreparePlanning
-                      ? _entry(_planning)
+                      ? _observationEntry(_planning)
                       : null,
                   child: const Text('Review linked-source planning'),
                 ),

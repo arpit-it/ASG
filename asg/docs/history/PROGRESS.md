@@ -42900,3 +42900,24 @@ remain open. These observations predate the pending Retry change.
   passed on the combined source. Supplied hosts exercised the UI.
   The separate #1711 main build is tracked by run 53110346276,
   job 164462639589.
+
+## 1 January 2027 — Reopening linked plans (#404)
+
+- The #1711 main build passed in job 164462639589. For #1712 the
+  fresh review of b41eddc8f2293415b8ead1fc09964abdfcff6537 against
+  3ba0b1e5 found no blockers. GitHub review 6582054911 was COMMENTED.
+  The local integration decision was separate. Run 53110587333 passed
+  scope 164463402561, focused tests 164463751446, Flutter 164464685853
+  and Python 164464685861. Verified merge 7c7c2519342c4c32a4560be5b57b7c2d648801cf
+  matched tree ca6a36f224a60228c343941eb38c5fbdd4e940ef. Main build
+  53111057020 passed in job 164464871712.
+  [Ten live source and repair cases passed on that merge](https://github.com/arpit-it/ASG/issues/404#issuecomment-8276740540).
+- The linked Flutter fixture now rereads the index, workfile, HEAD and
+  selected source after reopening storage. The planning dialog can be
+  cancelled without overwriting the saved draft. Re-saving against the
+  new read still requires a separate approval before comparison.
+  Analysis, 219 Flutter tests and 114 CI policy tests passed locally.
+  Qwen3.8-27B-4bit on MLX/Metal returned the expected model ID.
+  The fixed title test failed on baseline and passed on the edited
+  scratch copy. The original was unchanged. Consent was scripted and
+  the edit was fixed. Packaged acceptance remains open.

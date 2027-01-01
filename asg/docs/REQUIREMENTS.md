@@ -44282,3 +44282,10 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     comparison when an older Reload action fires or another page
     covers the review. A deliberate reload from the current page
     must require a new comparison before SDK review.
+  - F17-MAC-A1 / #404. [PR #1712](https://github.com/arpit-it/ASG/pull/1712)
+    merged at 7c7c2519. Stale reloads preserve a matching comparison.
+    The ten serial source and repair checks passed on that merge.
+  - F17-MAC-A1 / #404, in progress. When a linked repository reopens,
+    require a new read. Preserve the old draft on cancellation, explain
+    how to save it against that read and keep approval separate.
+    Retire earlier planning and advisory actions after a replacement read.
