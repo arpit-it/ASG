@@ -140,11 +140,24 @@ class NativePublicGitRefClient implements PublicGitRefClient {
           if (headerBytes > 16384) throw const FormatException();
         }
       });
+      final status = response.statusCode;
+      if (status == 429 ||
+          (status == 403 &&
+              response.headers.value('x-ratelimit-remaining') == '0')) {
+        throw PublicBranchReadFailure.rateLimited();
+      }
+      if (status == 404) throw PublicBranchReadFailure.notFound();
+      if (status == 401 || status == 403) {
+        throw PublicBranchReadFailure.denied();
+      }
+      if (status >= 500 && status < 600) {
+        throw PublicBranchReadFailure.service();
+      }
       final encoding = response.headers.value(
         HttpHeaders.contentEncodingHeader,
       );
       final length = response.contentLength;
-      if (response.statusCode != 200 ||
+      if (status != 200 ||
           length < -1 ||
           length > 65536 ||
           (encoding != null && encoding != 'identity')) {
@@ -181,6 +194,8 @@ class NativePublicGitRefClient implements PublicGitRefClient {
         request: input,
         observedAt: _now(),
       );
+    } on PublicBranchReadFailure catch (error) {
+      failure = job.stopped ? StateError(_stopped) : error;
     } catch (_) {
       failure = StateError(job.stopped ? _stopped : _failed);
     } finally {

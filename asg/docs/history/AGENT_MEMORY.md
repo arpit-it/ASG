@@ -31478,3 +31478,12 @@ owner, repository and literal branch into an empty form on request. Never
 restore the old commit as a current observation. Reading it again requires
 confirmation, and saving a new tip is still a separate action. Keep HEAD
 and leading-hyphen bookmarks display-only.
+
+## 1 January 2027 — Recovering from a declined public branch read (#404)
+
+The public client provides fixed recovery guidance. Never show remote
+error bodies, header values or arbitrary transport messages. A missing
+public branch does not establish whether a repository is private.
+Retry needs fresh review. Keep the saved branch until a separate Save.
+Use the real database reopen tests for missing branches, rate limits and
+Stop. Supplied HTTP cannot establish live provider connectivity.

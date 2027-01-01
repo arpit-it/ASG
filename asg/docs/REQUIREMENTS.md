@@ -44457,3 +44457,9 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     reuse of saved public identifiers in an empty draft. Preserve any
     typed field. Filling the form cannot request a branch or save a tip.
     Require fresh confirmation, retaining unsupported names as history only.
+  - F17-MAC-A1 / F20-PR1 under #404. [PR #1736](https://github.com/arpit-it/ASG/pull/1736)
+    merged at 715cdee27549a99e568e63194b574b1bb25931a8. When a public branch
+    read fails after reopening, distinguish unavailable branches, denied
+    requests, rate limits and server errors without displaying response
+    details. Keep the draft and saved tip. Require a new confirmation for
+    retry and a separate Save. Stop and cleanup failures take precedence.
