@@ -173,10 +173,16 @@ class ImportedJointCommitCopyRecheckController extends BaseController {
     _error = null;
     _operationPending = true;
     try {
-      _history = store.history(root).record;
+      _history = null;
       _lease = store.acquire();
       update();
       _success(generation);
+      final refresh = store.refreshReview(root);
+      if (refresh != null) {
+        await refresh;
+        _success(generation);
+      }
+      _history = store.history(root).record;
       final selected = store.read(
         root,
         _recheckId(),

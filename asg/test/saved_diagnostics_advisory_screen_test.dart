@@ -46,7 +46,7 @@ void main() {
     expect(t.takeException(), isNull);
   });
   testWidgets(
-    'saved diagnostics button opens historical advisory without sending',
+    'only a current saved diagnostics button opens advisory without sending',
     (t) async {
       final f = advisoryFixture();
       final fixture = Fixture();
@@ -63,6 +63,60 @@ void main() {
         250,
         scrollable: find.byType(Scrollable).first,
       );
+      for (final label in [
+        'Reload saved history',
+        'Reload current comparison',
+      ]) {
+        final target = find.widgetWithText(OutlinedButton, label);
+        await t.scrollUntilVisible(
+          target,
+          -200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        final reload = t.widget<OutlinedButton>(target).onPressed!;
+        final navigator = Navigator.of(t.element(target));
+        final before = c.savedObservation!;
+        navigator.push(
+          MaterialPageRoute<void>(builder: (_) => const Scaffold()),
+        );
+        await t.pumpAndSettle();
+        reload();
+        await t.pumpAndSettle();
+        expect(identical(c.savedObservation, before), isTrue, reason: label);
+        navigator.pop();
+        await t.pumpAndSettle();
+        t.widget<OutlinedButton>(target).onPressed!();
+        await t.pumpAndSettle();
+        expect(c.savedObservation, isNotNull);
+        expect(c.savedObservation, isNot(same(before)), reason: label);
+      }
+      await t.scrollUntilVisible(
+        find.text('Ask about saved observation'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      final button = find.widgetWithText(
+        OutlinedButton,
+        'Ask about saved observation',
+      );
+      final previous = t.widget<OutlinedButton>(button).onPressed!;
+      final navigator = Navigator.of(t.element(button));
+      navigator.push(MaterialPageRoute<void>(builder: (_) => const Scaffold()));
+      await t.pumpAndSettle();
+      previous();
+      await t.pumpAndSettle();
+      expect(find.byType(ImportedAdvisoryScreen), findsNothing);
+      navigator.pop();
+      await t.pumpAndSettle();
+
+      final saved = c.savedObservation!;
+      await c.reloadSavedObservation();
+      await t.pumpAndSettle();
+      expect(c.savedObservation, isNot(same(saved)));
+      previous();
+      await t.pumpAndSettle();
+      expect(find.byType(ImportedAdvisoryScreen), findsNothing);
+      await t.ensureVisible(button);
       await t.tap(find.text('Ask about saved observation'));
       await t.pumpAndSettle();
       expect(find.byType(ImportedAdvisoryScreen), findsOneWidget);

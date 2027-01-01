@@ -2,6 +2,8 @@
 // Copyright 2026 Arpit Sinha
 import 'dart:convert';
 
+import 'package:asg/models/imported_linked_commit_context.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/models/imported_advisory_record.dart';
 import 'package:asg/models/runtime_setup.dart';
@@ -49,8 +51,13 @@ class DraftRecords implements ConditionalRecordStorage {
   AdvisoryPlanDraftStore store,
   ImportedAdvisoryRecord answer,
 })
-draftFixture({String answer = 'Explain greeting'}) {
-  final records = DraftRecords(), context = contextWithText('void main() {}\n');
+draftFixture({
+  ImportedLinkedCommitContext? captured,
+  String answer = 'Explain greeting',
+  String sourceText = 'void main() {}\n',
+}) {
+  final records = DraftRecords(),
+      context = captured ?? contextWithText(sourceText);
   final root = context.root;
   records.values[InspectedFolderStore.key] = jsonEncode([root]);
   records.values[ImportedLinkedCommitSourceStore.runtimeKey] = jsonEncode(

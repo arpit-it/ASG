@@ -102,15 +102,23 @@ import '../models/html/html_approved_preview_observation.dart';
 class StudioDatabase
     implements
         SourceReviewHistoryStorage,
+        JointReviewStorage,
         ModelSettingsRecoveryStorage,
+        JointEditHistoryStorage,
         DiagnosticHistoryStorage,
         AskHistoryStorage,
+        JointCopyHistoryStorage,
         ProjectChatHistoryStorage,
         AdvisoryHistoryStorage,
         ImportedPlanHistoryStorage,
+        JointProposalHistoryStorage,
         LinkedComparisonStorage,
         LinkedCopyStorage,
-        OriginalComparisonStorage {
+        OriginalComparisonStorage,
+        OriginalCopyStorage,
+        OriginalEditStorage,
+        LinkedEditStorage,
+        CopyReviewStorage {
   StudioDatabase._(this.database, this._values, this._recordErrors);
   final Database database;
   final Map<String, String> _values;
@@ -615,6 +623,24 @@ class StudioDatabase
     }
   }
 
+  @override
+  Future<void> refreshJointReview(
+    String root, {
+    required bool includeEdit,
+  }) async {
+    final copy = ImportedJointCommitCopyStore.key(root);
+    final edit = ImportedJointCommitEditStore.key(root);
+    await database.transaction((txn) async {
+      // Finish both reads before publishing either journal to the viewer.
+      final original = await _records.record(copy).get(txn);
+      final proposed = includeEdit
+          ? await _records.record(edit).get(txn)
+          : null;
+      _cacheHistory(copy, original);
+      if (includeEdit) _cacheHistory(edit, proposed);
+    });
+  }
+
   static Future<void> _validateForPersistence(String key, String value) async {
     if (key.startsWith(ImportedLinkedCommitEditStore.prefix)) {
       await compute(_validateLinkedEditRecord, (key, value));
@@ -647,6 +673,10 @@ class StudioDatabase
   );
 
   @override
+  Future<void> refreshJointEditHistory(String root) =>
+      _refreshHistory(ImportedJointCommitEditStore.key(root));
+
+  @override
   Future<void> refreshDiagnosticHistory(String key) async {
     if (!key.startsWith(SavedDartObservationStore.prefix) &&
         !key.startsWith(SavedLinkedDartObservationStore.prefix)) {
@@ -654,6 +684,10 @@ class StudioDatabase
     }
     await _refreshHistory(key);
   }
+
+  @override
+  Future<void> refreshJointCopyHistory(String root) =>
+      _refreshHistory(ImportedJointCommitCopyStore.key(root));
 
   @override
   Future<void> refreshAskHistory() => _refreshHistory(AskStore.key);
@@ -688,6 +722,10 @@ class StudioDatabase
   }
 
   @override
+  Future<void> refreshJointProposal(String root) =>
+      _refreshHistory(ImportedJointCommitProposalStore.key(root));
+
+  @override
   Future<void> refreshLinkedComparison(String key) async {
     if (!key.startsWith(ImportedLinkedCommitProposalStore.prefix)) {
       throw ArgumentError('Expected a linked comparison key.');
@@ -696,22 +734,12 @@ class StudioDatabase
   }
 
   @override
-  Future<void> refreshLinkedCopy(
-    String root, {
-    required bool includeReview,
-  }) async {
-    final keys = [
-      ImportedLinkedCommitCopyStore.key(root),
-      if (includeReview) ImportedLinkedCommitProposalStore.key(root),
-      if (includeReview) ImportedPlanStore.key(root),
-    ];
-    await database.transaction((txn) async {
-      final rows = {
-        for (final key in keys) key: await _records.record(key).get(txn),
-      };
-      rows.forEach(_cacheHistory);
-    });
-  }
+  Future<void> refreshLinkedCopy(String root, {required bool includeReview}) =>
+      _refreshCopyRows([
+        ImportedLinkedCommitCopyStore.key(root),
+        if (includeReview) ImportedLinkedCommitProposalStore.key(root),
+        if (includeReview) ImportedPlanStore.key(root),
+      ]);
 
   @override
   Future<void> refreshOriginalComparison(String key) async {
@@ -719,6 +747,70 @@ class StudioDatabase
       throw ArgumentError('Expected an original comparison key.');
     }
     await _refreshHistory(key);
+  }
+
+  @override
+  Future<void> refreshOriginalCopy(
+    String root, {
+    required bool includeReview,
+  }) => _refreshCopyRows([
+    ImportedCommitCopyStore.key(root),
+    if (includeReview) ImportedCommitProposalStore.key(root),
+    if (includeReview) ImportedPlanStore.key(root),
+  ]);
+
+  @override
+  Future<void> refreshOriginalEdit(
+    String root, {
+    required bool includeReview,
+  }) => _refreshCopyRows([
+    ImportedCommitEditStore.key(root),
+    if (includeReview) ImportedCommitCopyStore.key(root),
+    if (includeReview) ImportedCommitProposalStore.key(root),
+    if (includeReview) ImportedPlanStore.key(root),
+  ]);
+
+  @override
+  Future<void> refreshLinkedEdit(String root, {required bool includeReview}) =>
+      _refreshCopyRows([
+        ImportedLinkedCommitEditStore.key(root),
+        if (includeReview) ImportedLinkedCommitCopyStore.key(root),
+        if (includeReview) ImportedLinkedCommitProposalStore.key(root),
+        if (includeReview) ImportedPlanStore.key(root),
+      ]);
+
+  @override
+  Future<void> refreshEditComparison(String root, {required bool linked}) =>
+      _refreshCopyRows([
+        linked
+            ? ImportedLinkedCommitCopyStore.key(root)
+            : ImportedCommitCopyStore.key(root),
+        linked
+            ? ImportedLinkedCommitEditStore.key(root)
+            : ImportedCommitEditStore.key(root),
+      ]);
+
+  Future<void> _refreshCopyRows(List<String> keys) async {
+    await database.transaction((txn) async {
+      final rows = {
+        for (final key in keys) key: await _records.record(key).get(txn),
+      };
+      // Validate the linked edit journal off the UI isolate before publishing
+      // any part of this snapshot. An invalid row must evict its old bytes.
+      final invalid = <String>{};
+      for (final entry in rows.entries) {
+        final value = entry.value;
+        if (value == null) continue;
+        try {
+          await _validateForPersistence(entry.key, value);
+        } catch (_) {
+          invalid.add(entry.key);
+        }
+      }
+      rows.forEach((key, value) {
+        _publishHistory(key, value, invalid: invalid.contains(key));
+      });
+    });
   }
 
   Future<void> _refreshHistory(String key, {String? approvalKey}) async {
@@ -737,19 +829,26 @@ class StudioDatabase
   // Validate rows independently so an unreadable decision blocks approval
   // without hiding a valid conversation. Never fall back to stale bytes.
   void _cacheHistory(String key, String? value) {
-    if (value == null) {
+    try {
+      if (value != null) validate(key, value);
+    } catch (_) {
+      _publishHistory(key, value, invalid: true);
+      return;
+    }
+    _publishHistory(key, value, invalid: false);
+  }
+
+  void _publishHistory(String key, String? value, {required bool invalid}) {
+    if (invalid || value == null) {
       _values.remove(key);
     } else {
-      try {
-        validate(key, value);
-      } catch (_) {
-        _values.remove(key);
-        _recordErrors[key] = const FormatException('Unreadable saved history.');
-        return;
-      }
       _values[key] = value;
     }
-    _recordErrors.remove(key);
+    if (invalid) {
+      _recordErrors[key] = const FormatException('Unreadable saved history.');
+    } else {
+      _recordErrors.remove(key);
+    }
   }
 
   @override

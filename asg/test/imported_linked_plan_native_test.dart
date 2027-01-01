@@ -1,0 +1,297 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright 2026 Arpit Sinha
+import 'dart:io';
+
+import 'package:asg/controllers/imported_linked_commit_copy_controller.dart';
+import 'package:asg/controllers/imported_linked_commit_edit_controller.dart';
+
+import 'package:asg/models/project_inspection.dart';
+import 'package:asg/services/project_inspector.dart';
+
+import 'package:asg/models/imported_linked_commit_copy_record.dart';
+import 'package:asg/models/imported_linked_commit_edit_record.dart';
+import 'package:asg/controllers/imported_linked_commit_edit_comparison_controller.dart';
+import 'package:asg/services/imported_linked_commit_copy_store.dart';
+import 'package:asg/services/imported_linked_commit_edit_store.dart';
+import 'package:asg/services/imported_linked_commit_edit_comparison_store.dart';
+import 'package:asg/services/imported_linked_commit_copy_recheck_host_native.dart';
+import 'package:asg/services/imported_linked_commit_edit_host_native.dart';
+import 'package:asg/services/imported_linked_commit_edit_comparison_host_native.dart';
+
+import 'package:asg/models/imported_index_observation.dart';
+import 'package:asg/models/imported_linked_index_intent.dart';
+import 'package:asg/models/imported_linked_workfile_intent.dart';
+import 'package:asg/models/imported_workfile_comparison.dart';
+import 'package:asg/models/imported_linked_head_index_intent.dart';
+import 'package:asg/models/imported_head_index_observation.dart';
+import 'package:asg/models/imported_linked_commit_source_intent.dart';
+import 'package:asg/models/imported_linked_commit_source_history.dart';
+import 'package:asg/models/imported_linked_commit_context.dart';
+import 'package:asg/services/imported_index_host_native.dart';
+import 'package:asg/services/imported_workfile_host_native.dart';
+import 'package:asg/services/imported_head_index_host_native.dart';
+import 'package:asg/services/imported_linked_commit_source_host_native.dart';
+import 'package:asg/services/imported_linked_commit_copy_host_native.dart';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'imported_linked_commit_context_test.dart' show linkedContext;
+import 'imported_linked_plan_save_test.dart'
+    show reviewLinkedPlan, original, replacement;
+
+void main() {
+  const live = bool.fromEnvironment('ASG_REAL_INFERENCE');
+  // Keep the opt-in run visible to the serial macOS live test selector.
+  const prefix = live ? 'real local Qwen: ' : '';
+  testWidgets(
+    '${prefix}linked Git source survives approval, copy, recheck, edit and comparison without changing the original',
+    (t) async {
+      late String root, dest;
+      late ProjectInspection inspection;
+      late ImportedLinkedCommitContext native;
+      await t.runAsync(() async {
+        final base = await Directory.systemTemp.createTemp(
+          'asg-native-context-',
+        );
+        addTearDown(() => base.delete(recursive: true));
+        final folder = await base.resolveSymbolicLinks();
+        final repo = await Directory('$folder/repo').create();
+        root = '$folder/linked';
+        dest = (await Directory('$folder/destination').create()).path;
+        Future<String> git(List<String> args) async {
+          final r = await Process.run(
+            'git',
+            [
+              '-c',
+              'core.hooksPath=/dev/null',
+              '-c',
+              'commit.gpgsign=false',
+              '-c',
+              'user.name=ASG is working',
+              '-c',
+              'user.email=fixture@example.invalid',
+              ...args,
+            ],
+            workingDirectory: repo.path,
+            includeParentEnvironment: false,
+            environment: {
+              'PATH': Platform.environment['PATH']!,
+              'HOME': folder,
+              'GIT_CONFIG_NOSYSTEM': '1',
+            },
+          );
+          expect(r.exitCode, 0, reason: r.stderr.toString());
+          return r.stdout.toString().trim();
+        }
+
+        await git(['init', '-q']);
+        await Directory('${repo.path}/lib').create();
+        await File('${repo.path}/lib/main.dart').writeAsString(original);
+        await File('${repo.path}/pubspec.yaml').writeAsString(
+          'name: fixture\nenvironment:\n  sdk: ">=3.6.0 <4.0.0"\ndependencies:\n  flutter:\n    sdk: flutter\ndev_dependencies:\n  flutter_test:\n    sdk: flutter\n',
+        );
+        await Directory('${repo.path}/test').create();
+        await File('${repo.path}/test/title_test.dart').writeAsString(
+          "import 'package:flutter_test/flutter_test.dart';\nimport 'package:fixture/main.dart' as app;\nvoid main(){testWidgets('title',(tester)async{app.main();await tester.pump();expect(find.text('After'),findsOneWidget);});}\n",
+        );
+        await git(['add', 'lib', 'test', 'pubspec.yaml']);
+        await git(['commit', '-qm', 'fixture']);
+        await git(['worktree', 'add', '--detach', root, 'HEAD']);
+        final common = '${repo.path}/.git';
+        final python = await File(
+          (await Process.run('which', ['python3'])).stdout.toString().trim(),
+        ).resolveSymbolicLinks();
+        final inspector = ProjectInspector();
+        try {
+          inspection = await inspector.inspect(root, python: python);
+          expect(inspection.packageName, 'fixture');
+        } finally {
+          await inspector.dispose();
+        }
+        final indexRequest = ImportedIndexReadRequest.linked(
+          intent: ImportedLinkedIndexIntent(
+            root: root,
+            metadataRoot: '$common/worktrees/linked',
+            python: python,
+          ),
+          readId: 'a' * 32,
+        );
+        final indexObservation = await NativeImportedIndexHost().inspect(
+          indexRequest,
+        );
+        final workfileRequest = ImportedWorkfileRequest.linked(
+          intent: ImportedLinkedWorkfileIntent(
+            indexRequest: indexRequest,
+            indexObservation: indexObservation,
+            paths: ['lib/main.dart'],
+            comparisonId: 'b' * 32,
+          ),
+        );
+        final workfileObservation = await NativeImportedWorkfileHost().inspect(
+          workfileRequest,
+        );
+        final headRequest = ImportedHeadIndexRequest.linked(
+          intent: ImportedLinkedHeadIndexIntent(
+            workfileRequest: workfileRequest,
+            workfileObservation: workfileObservation,
+            commonRoot: common,
+            readId: 'c' * 32,
+          ),
+        );
+        final headObservation = await NativeImportedHeadIndexHost().inspect(
+          headRequest,
+        );
+        expect(
+          headObservation.headOid,
+          await git(['rev-parse', 'HEAD']),
+          reason: headObservation.reason,
+        );
+        final sourceRequest = ImportedLinkedCommitSourceIntent(
+          headRequest: headRequest,
+          headObservation: headObservation,
+          commit: headObservation.headOid!,
+          paths: ['lib/main.dart'],
+          readId: 'd' * 32,
+        );
+        final observation = await NativeImportedLinkedCommitSourceHost()
+            .inspect(sourceRequest);
+        native = linkedContext(
+          source: ImportedLinkedCommitSourceRecord.capture(
+            sourceRequest,
+            observation,
+          ),
+          inspection: inspection,
+        );
+      });
+
+      final reviewed = await reviewLinkedPlan(
+        t,
+        inspection,
+        source: native,
+        live: live,
+      );
+      await t.runAsync(() async {
+        final copyOwner = ImportedLinkedCommitCopyController(
+          root: root,
+          inspection: inspection,
+          expectedHistoryDigest: reviewed.proposal.digest,
+          store: ImportedLinkedCommitCopyStore(await reviewed.reopen()),
+          host: NativeImportedLinkedCommitCopyHost(),
+        );
+        late ImportedLinkedCommitCopyRecord copies;
+        try {
+          await copyOwner.load();
+          expect(copyOwner.canReview, isTrue, reason: copyOwner.error);
+          await copyOwner.review(dest);
+          expect(copyOwner.canPrepare, isTrue, reason: copyOwner.error);
+          await copyOwner.prepare(copyOwner.draft!);
+          expect(
+            copyOwner.history?.lastPrepared,
+            isNotNull,
+            reason: copyOwner.error,
+          );
+          copies = copyOwner.history!;
+        } finally {
+          copyOwner.dispose();
+          await copyOwner.cleanupFuture;
+        }
+        final copy = copies.lastPrepared!.observation!;
+        final destination = await Directory('$dest-edited').create();
+        final editOwner = ImportedLinkedCommitEditController(
+          root: root,
+          inspection: inspection,
+          expectedCopyDigest: copies.digest,
+          store: ImportedLinkedCommitEditStore(await reviewed.reopen()),
+          reader: NativeImportedLinkedCommitCopyRecheckHost(),
+          host: NativeImportedLinkedCommitEditHost(),
+        );
+        late ImportedLinkedCommitEditRecord edits;
+        try {
+          await editOwner.load();
+          expect(editOwner.canReview, isTrue, reason: editOwner.error);
+          final selection = editOwner.readReview;
+          await editOwner.review(
+            destination.path,
+            readAuthorized: false,
+            expectedReview: selection,
+          );
+          expect(editOwner.draft, isNull);
+          await editOwner.review(
+            destination.path,
+            readAuthorized: true,
+            expectedReview: selection,
+          );
+          expect(editOwner.canPrepare, isTrue, reason: editOwner.error);
+          await editOwner.prepare(editOwner.draft!);
+          expect(
+            editOwner.history?.lastPrepared,
+            isNotNull,
+            reason: editOwner.error,
+          );
+          edits = editOwner.history!;
+        } finally {
+          editOwner.dispose();
+          await editOwner.cleanupFuture;
+        }
+        final edited = edits.lastPrepared!.observation!;
+        final edit = edits.lastPrepared!.request;
+        final copyKey = ImportedLinkedCommitCopyStore.key(root);
+        final editKey = ImportedLinkedCommitEditStore.key(root);
+        Future<void> verify(String id, String status) async {
+          final viewer = await reviewed.reopen();
+          final owner = ImportedLinkedCommitEditComparisonController(
+            root: root,
+            selectedAttemptId: edit.attemptId,
+            expectedEditHistoryDigest: edits.digest,
+            store: ImportedLinkedCommitEditComparisonStore(viewer),
+            host: NativeImportedLinkedCommitEditComparisonHost(),
+            comparisonId: () => id * 32,
+          );
+          try {
+            await owner.load();
+            expect(owner.canCompare, isTrue, reason: owner.error);
+            expect(owner.result, isNull);
+            await owner.compare(owner.request!);
+            expect(owner.result?.status.name, status, reason: owner.error);
+            expect(owner.cleanupUncertain, isFalse);
+            expect(owner.result?.selectedMatches, status == 'matching');
+            expect(viewer.getString(copyKey), copies.recordJson);
+            expect(viewer.getString(editKey), edits.recordJson);
+          } finally {
+            owner.dispose();
+            await owner.cleanupFuture;
+          }
+        }
+
+        await verify('2', 'matching');
+        final candidate = File('${edited.copyPath}/lib/main.dart');
+        final lastGood = await candidate.readAsBytes();
+        expect(await candidate.readAsString(), replacement);
+        await candidate.writeAsString('// peer edit');
+        await verify('3', 'changed');
+        expect(await candidate.readAsString(), '// peer edit');
+        await candidate.delete();
+        await verify('4', 'changed');
+        expect(await candidate.exists(), isFalse);
+        await candidate.writeAsBytes(lastGood);
+        await verify('5', 'matching');
+        expect(
+          await File('${edited.copyPath}/lib/main.dart').readAsString(),
+          replacement,
+        );
+        expect(
+          await File('${copy.copyPath}/lib/main.dart').readAsString(),
+          original,
+        );
+        expect(await File('$root/lib/main.dart').readAsString(), original);
+
+        expect(
+          await File('${edited.copyPath}/test/title_test.dart').readAsBytes(),
+          await File('$root/test/title_test.dart').readAsBytes(),
+        );
+      });
+    },
+    skip: !Platform.isMacOS,
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+}

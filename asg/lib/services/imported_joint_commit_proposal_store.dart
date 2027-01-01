@@ -61,6 +61,14 @@ class ImportedJointCommitProposalStore {
   Object acquire() => _source.acquire();
   void release(Object token) => _source.release(token);
   void requireLease(Object token) => _source.requireLease(token);
+
+  Future<void>? refreshHistory(String root) {
+    final storage = records;
+    return storage is JointProposalHistoryStorage
+        ? storage.refreshJointProposal(root)
+        : null;
+  }
+
   JointComparisonHistory history(String root) {
     final raw = records.getString(key(root));
     final record = raw == null

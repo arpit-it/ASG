@@ -338,14 +338,16 @@ void main() {
       MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: owner)),
     );
     await tester.enterText(find.byType(TextField), '/sdk');
+    // Editing invalidates the old Prepare callback until the next frame.
+    await tester.pump();
     await tester.tap(find.text('Prepare SDK identity review'));
     await tester.pumpAndSettle();
     final review = find.widgetWithText(FilledButton, 'Review SDK identity');
     expect(tester.widget<FilledButton>(review).onPressed, isNull);
     expect(find.textContaining('Review SHA-256:'), findsNothing);
+    expect(checks, 2);
     expect(find.textContaining('cannot be read'), findsOneWidget);
     expect(find.textContaining('private conflict'), findsNothing);
-    expect(checks, 2);
     expect(host.calls, 0);
     expect(records.writes, everyElement(isEmpty));
     await tester.pumpWidget(const SizedBox());

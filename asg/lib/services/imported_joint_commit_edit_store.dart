@@ -131,6 +131,13 @@ class ImportedJointCommitEditStore {
   void requireInputs(Map<String, String?> inputs) =>
       _copies.requireInputs(inputs);
 
+  Future<void>? refreshHistory(String root) {
+    final storage = records;
+    return storage is JointEditHistoryStorage
+        ? storage.refreshJointEditHistory(root)
+        : null;
+  }
+
   Future<ImportedJointCommitEditHistory> history(
     String root, {
     void Function()? alive,

@@ -262,6 +262,8 @@ class ImportedJointCommitEditController extends BaseController {
     final generation = ++_generation;
     _busy = true;
     _ready = false;
+    _selected = null;
+    _history = null;
     _stopped = false;
     _error = null;
     _stale = _draft != null;
@@ -269,6 +271,11 @@ class ImportedJointCommitEditController extends BaseController {
     try {
       _success(generation);
       _lease = store.acquire();
+      final refresh = store.refreshHistory(root);
+      if (refresh != null) {
+        await refresh;
+        _success(generation);
+      }
       final history = await store.history(
         root,
         alive: () => _success(generation),

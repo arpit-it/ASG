@@ -1,5 +1,12 @@
 # Durable project memory
 
+## Joint comparison recovery — 31 December 2026
+
+F17-MAC-A1 / #404. Reload the saved joint proposal under its lease before
+checking the original inputs. A peer save must not grant review authority.
+Keep the last confirmed result on Stop and withdraw unreadable history.
+Two live database views reproduced the failure before correction.
+
 ## Selected repair history reload — 1 January 2027 UTC
 
 Reload selected repair history from one database transaction. Keep its
@@ -10,6 +17,14 @@ cannot grant task identity or execution rights. See PROGRESS for #404.
 ## Snapshot recovery destination visibility — 14 November 2026
 
 Snapshot recovery guidance keeps the retained path scoped to its original destination. See the [verified delivery record](PROGRESS.md#snapshot-recovery-destination-visibility--14-november-2026).
+
+## Joint review reload — 1 January 2027
+
+F17-MAC-A1 / #404. Recheck and comparison could disagree with a fresh
+session after another viewer saved a journal. The production database
+already supported a transaction and per-row validation on c26a931f.
+Read the original alone for recheck and both journals together for
+comparison. Refresh no approval, runtime selection or plan during reload.
 
 ## Mac delivery evidence — 11 November 2026 UTC
 
@@ -31115,3 +31130,51 @@ remain open. These observations predate the pending Retry change.
 - Two database sessions reproduced stale linked copy history and an
   obsolete proposal still displayed after reload. Regression tests cover
   peer acknowledgement, replacement, plan repair and disposal.
+
+## 31 December 2026 — linked Flutter recovery (#404)
+
+- F17-MAC-A1. Verified PR #1700 merged at c26a931f1d501bb3fc3e5c74f5228511aa7a4a57.
+  Its tree matched 626282a85bbd469e8a7dd086beabc542d88532d2. Review 6573995947
+  was COMMENTED. Run 52963178518 passed scope 163980777160, focused
+  163981201352, Python 163982479787 and Flutter 163982479823. Main build
+  164155121294 passed. No new approval or merge attributed to this session.
+- Two database sessions reproduced stale copy and edit selections. Reload
+  now refreshes the relevant records before review and retires old requests.
+  The native macOS test uses a disposable linked Flutter repository and one
+  database through inspection, plan approval, copy, edit and comparison.
+  An opt-in Qwen3.8-27B-4bit run verified MLX/Metal and response identity.
+  Consent and replacement text are scripted. Packaged acceptance remains open.
+
+## Joint copy recovery — #404, 31 December 2026
+
+F17-MAC-A1. A second database view failed to reopen a pending joint copy
+after another session saved it. Refresh only the copy journal under the
+existing lease. Invalidate the previous selection before reading and check
+the generation after awaiting storage. A bad row stays on disk for repair.
+Regression coverage includes peer acknowledgement, deletion and disposal.
+
+[PR #1701](https://github.com/arpit-it/ASG/pull/1701) at 4691a2bb78fd99d529888bc39b35859f462932f3
+passed [CI](https://github.com/arpit-it/ASG/actions/runs/53048796729).
+[Fresh review](https://github.com/arpit-it/ASG/pull/1701#pullrequestreview-6579378074)
+was COMMENTED. No approval or merge is asserted. The documented selector
+now includes the linked plan opt-in and the isolated live check passed.
+
+The adjacent joint edit journal also failed after a peer saved its first
+pending attempt. Refresh that journal under its lease and discard stale
+selection before decoding. Never dispatch a read or edit during recovery.
+
+## 1 January 2027 — #404 integration through #1701
+
+Verified #1701 merged at 141ac181e44389ec774ab86a0dbb68da89cf2de3. See PROGRESS for job and review evidence. Local reviewer decisions are distinct from GitHub COMMENTED reviews. #404 stays open.
+
+## 1 January 2027 — #404 integration through #1702
+
+Verified #1702 merged at 6b612ae247af220b0ac22ec2a0d64f92d1f919fb. See PROGRESS for job and review evidence. Local reviewer decisions are distinct from GitHub COMMENTED reviews. #404 stays open.
+
+## 1 January 2027 — #404 integration through #1703
+
+Verified #1703 merged at a27b0bc8acee219e76f5f02d1c8a8352120a9287. See PROGRESS for job and review evidence. Local reviewer decisions are distinct from GitHub COMMENTED reviews. #404 stays open.
+
+## 1 January 2027 — #404 integration through #1706
+
+Verified #1706 merged at f1221ce1ee0ccdeba8488653efb5df431e50ae0a. See PROGRESS for job and review evidence. Local reviewer decisions are distinct from GitHub COMMENTED reviews. #404 stays open.
