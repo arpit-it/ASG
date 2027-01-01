@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright 2026 Arpit Sinha
+import 'dart:io';
+
+import 'package:asg/controllers/imported_commit_copy_controller.dart';
+import 'package:asg/models/imported_commit_copy_record.dart';
+import 'package:asg/services/imported_commit_copy_store.dart';
+import 'package:asg/services/imported_commit_proposal_store.dart';
+import 'package:asg/services/studio_database.dart';
+import 'package:asg/services/imported_plan_store.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sembast/sembast_io.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'imported_plan_test.dart' show finding;
+import 'imported_commit_copy_controller_test.dart' show CopyHost, copyRecords;
+import 'imported_commit_copy_observation_test.dart' show copyRequest;
+import 'imported_commit_proposal_record_test.dart' show historicalRecord;
+
+void main() {
+  const root = '/project';
+  late StudioDatabase writer, reader;
+  late CopyHost host;
+  setUp(() async {
+    final dir = await Directory.systemTemp.createTemp('original-copy-reload-');
+    addTearDown(() => dir.delete(recursive: true));
+    final db = await databaseFactoryIo.openDatabase('${dir.path}/app.db');
+    addTearDown(db.close);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    writer = await StudioDatabase.migrate(db, prefs);
+    for (final entry in (await copyRecords()).values.entries) {
+      await writer.setString(entry.key, entry.value);
+    }
+    reader = await StudioDatabase.migrate(db, prefs);
+    host = CopyHost();
+  });
+
+  test(
+    'reload sees a peer pending copy and acknowledgement without replay',
+    () async {
+      final owner = ImportedCommitCopyController(
+        root: root,
+        store: ImportedCommitCopyStore(reader),
+        host: host,
+      );
+      addTearDown(owner.dispose);
+      await owner.load();
+      expect(owner.error, isNull);
+      expect(owner.history!.latest, isNull);
+      final key = ImportedCommitCopyStore.key(root);
+      final now = DateTime.utc(2026, 12, 31);
+      final pending = ImportedCommitCopyRecord.empty(root)
+          .begin(copyRequest(), now);
+      await writer.setString(key, pending.recordJson);
+      await owner.load();
+      expect(owner.error, isNull);
+      expect(owner.history!.recordJson, pending.recordJson);
+      expect(owner.canAcknowledge, true);
+      final acknowledged = pending.acknowledge(now);
+      await writer.setString(key, acknowledged.recordJson);
+      await owner.load();
+      expect(owner.history!.recordJson, acknowledged.recordJson);
+      expect(owner.canAcknowledge, false);
+      expect(host.calls, 0);
+    },
+  );
+
+  test(
+    'reload refuses to retarget a selected comparison after replacement',
+    () async {
+      final store = ImportedCommitCopyStore(reader);
+      final inspection = finding();
+      final selected = store.read(inspection).saved;
+      final owner = ImportedCommitCopyController(
+        root: root,
+        store: store,
+        host: host,
+        inspection: inspection,
+        expectedHistoryDigest: selected.digest,
+      );
+      addTearDown(owner.dispose);
+      await owner.load();
+      expect(owner.canReview, true, reason: owner.error);
+      final replacement = historicalRecord();
+      final key = ImportedCommitProposalStore.key(root);
+      await writer.setString(key, replacement.encode());
+      await owner.load();
+      expect(owner.error, isNotNull);
+      expect(owner.canReview, false);
+      expect(owner.currentProposal, isNull);
+      expect(reader.getString(key), replacement.encode());
+      await writer.setString(key, selected.encode());
+      await owner.load();
+      expect(owner.canReview, true);
+      expect(owner.draft, isNull);
+      expect(host.calls, 0);
+    },
+  );
+  test(
+    'corrupt plan blocks review until repaired without discarding history',
+    () async {
+      final store = ImportedCommitCopyStore(reader);
+      final owner = ImportedCommitCopyController(
+        root: root,
+        store: store,
+        host: host,
+        inspection: finding(),
+      );
+      addTearDown(owner.dispose);
+      await owner.load();
+      expect(owner.canReview, true);
+      final key = ImportedPlanStore.key(root);
+      final original = writer.getString(key)!;
+      final row = StoreRef<String, String>('records').record(key);
+      await row.put(writer.database, '{');
+      await owner.load();
+      expect(owner.canReview, false);
+      expect(owner.currentProposal, isNull);
+      expect(owner.history, isNotNull);
+      expect(() => reader.getString(key), throwsFormatException);
+      await row.put(writer.database, original);
+      await owner.load();
+      expect(owner.canReview, true);
+      expect(host.calls, 0);
+    },
+  );
+
+  test('disposing during refresh never publishes a selection', () async {
+    final store = ImportedCommitCopyStore(reader);
+    final owner = ImportedCommitCopyController(
+      root: root,
+      store: store,
+      host: host,
+      inspection: finding(),
+    );
+    final loading = owner.load();
+    expect(owner.busy, true);
+    owner.dispose();
+    await loading;
+    await owner.cleanupFuture;
+    expect(owner.currentProposal, isNull);
+    expect(store.readBusy, false);
+    expect(host.calls, 0);
+  });
+}

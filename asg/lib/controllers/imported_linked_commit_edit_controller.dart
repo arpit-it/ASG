@@ -160,6 +160,7 @@ class ImportedLinkedCommitEditController extends BaseController {
     final generation = ++_generation;
     _busy = true;
     _ready = false;
+    _selected = null;
     _stopped = false;
     _error = null;
     _stale = _draft != null;
@@ -167,6 +168,11 @@ class ImportedLinkedCommitEditController extends BaseController {
     try {
       _success(generation);
       _lease = store.acquire();
+      final refresh = store.refresh(root, includeReview: !historyOnly);
+      if (refresh != null) {
+        await refresh;
+        _success(generation);
+      }
       final history = await store.history(
         root,
         alive: () => _success(generation),

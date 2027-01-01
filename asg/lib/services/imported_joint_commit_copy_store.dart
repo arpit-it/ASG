@@ -67,6 +67,13 @@ class ImportedJointCommitCopyStore {
   void release(Object token) => _proposals.release(token);
   void requireLease(Object token) => _proposals.requireLease(token);
 
+  Future<void>? refreshHistory(String root) {
+    final storage = records;
+    return storage is JointCopyHistoryStorage
+        ? storage.refreshJointCopyHistory(root)
+        : null;
+  }
+
   ImportedJointCommitCopyHistory history(String root) {
     try {
       final target = key(root), raw = records.getString(key(root));
