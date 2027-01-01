@@ -128,6 +128,19 @@ def _signature(info):
     return (info.st_dev, info.st_ino, info.st_mode, info.st_nlink,
             info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
+def _paths_changed(entries, *, missing_config_parent=None):
+    if any(_signature(os.stat(name, dir_fd=parent, follow_symlinks=False)) != signature
+           for parent, name, signature in entries):
+        return True
+    if missing_config_parent is None:
+        return False
+    # A config may have appeared even if directory timestamps are unchanged.
+    try:
+        os.stat('config', dir_fd=missing_config_parent, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    return True
+
 def inspect(root, *, after_read=None):
     """Owned descriptors only; any detectable path/read change refuses output."""
     if not hasattr(os, 'O_NOFOLLOW') or not isinstance(root, str) or not root.startswith('/') or root == '/' or os.path.normpath(root) != root or len(root) > 4096 or any(ord(c) < 32 or ord(c) == 127 for c in root):
@@ -156,6 +169,10 @@ def inspect(root, *, after_read=None):
             try:
                 fd = owned(os.open('config', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=git))
             except FileNotFoundError:
+                if after_read is not None:
+                    after_read()
+                if _paths_changed(entries, missing_config_parent=git):
+                    return result('changed')
                 return result('not_present')
             info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not 0 <= info.st_size <= MAX_BYTES:
@@ -173,9 +190,7 @@ def inspect(root, *, after_read=None):
             observed = parse_config(b''.join(chunks))
             if after_read is not None:
                 after_read()
-            if _signature(os.fstat(fd)) != _signature(info) or any(
-                    _signature(os.stat(name, dir_fd=directory, follow_symlinks=False)) != signature
-                    for directory, name, signature in entries):
+            if _signature(os.fstat(fd)) != _signature(info) or _paths_changed(entries):
                 return result('changed')
             return observed
     except (OSError, ValueError, UnicodeError):
@@ -268,15 +283,9 @@ def inspect_linked(root, metadata_root, common_root, python, *, after_read=None)
                 observation = result('not_present')
             if after_read is not None:
                 after_read()
-            if any(_signature(os.stat(name, dir_fd=parent, follow_symlinks=False)) != signature for parent, name, signature in entries):
+            missing_parent = common if observation['status'] == 'not_present' else None
+            if _paths_changed(entries, missing_config_parent=missing_parent):
                 return response('changed')
-            # Absence is also fenced: a concurrent config creation must not be accepted.
-            if observation['status'] == 'not_present':
-                try:
-                    os.stat('config', dir_fd=common, follow_symlinks=False)
-                    return response('changed')
-                except FileNotFoundError:
-                    pass
             return response(observation['status'], observation['remotes'])
     except (OSError, ValueError, UnicodeError, TypeError):
         return response('unavailable')

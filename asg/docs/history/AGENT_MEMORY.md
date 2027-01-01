@@ -31427,3 +31427,10 @@ database session. Discard it when the session observes a change.
 Keep durable input and lease checks in place. A dispatched worker
 still needs to settle and record its outcome. This does not track
 intermediate changes that no view in this session ever observed.
+
+## 1 January 2027 — Reading a missing Git config (#404)
+
+A missing direct config needs the same final path checks as a
+missing linked config. A new entry or a replaced folder makes the
+observation stale. Ask for another read. Leave the new entry alone
+and keep the original review limited to local declared remotes.

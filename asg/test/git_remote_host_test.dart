@@ -283,15 +283,26 @@ void main() {
       final git = await Directory(path.join(root.path, '.git')).create();
       final config = File(path.join(git.path, 'config'));
       final head = File(path.join(git.path, 'HEAD'));
-      await config.writeAsString(
-        '[remote "origin"]\nurl = https://PRIVATE_USER:PRIVATE_SECRET@example.com/owner/repo?PRIVATE_QUERY#PRIVATE_FRAGMENT\n',
-      );
       await head.writeAsString('ref: refs/heads/main\n');
-      final before = sha256.convert(await config.readAsBytes()).toString();
       final beforeHead = sha256.convert(await head.readAsBytes()).toString();
       final host = NativeGitRemoteHost();
       var cleaned = false;
       try {
+        final missing = await host.inspect(
+          GitRemoteReadRequest(root: root.path, python: python),
+        );
+        expect(missing.status, 'not_present');
+        expect(missing.remotes, isEmpty);
+        expect(
+          await FileSystemEntity.type(config.path, followLinks: false),
+          FileSystemEntityType.notFound,
+        );
+        expect(sha256.convert(await head.readAsBytes()).toString(), beforeHead);
+
+        await config.writeAsString(
+          '[remote "origin"]\nurl = https://PRIVATE_USER:PRIVATE_SECRET@example.com/owner/repo?PRIVATE_QUERY#PRIVATE_FRAGMENT\n',
+        );
+        final before = sha256.convert(await config.readAsBytes()).toString();
         final value = await host.inspect(
           GitRemoteReadRequest(root: root.path, python: python),
         );
