@@ -106,6 +106,49 @@ void main() {
       )
       .onPressed!;
 
+  for (final (reason, guidance) in [
+    ('object_unavailable', 'Choose a commit available in this checkout'),
+    ('unsupported_layout', 'ASG cannot read this repository layout'),
+  ]) {
+    testWidgets('linked source refusal gives specific recovery for $reason', (
+      t,
+    ) async {
+      final (c, host) = await mount(t, observed: true);
+      final prior = c.lastObserved!.recordJson;
+      host.refused = true;
+      host.refusalReason = reason;
+      await readSource(c);
+      await t.pumpAndSettle();
+
+      expect(find.textContaining(guidance), findsOneWidget);
+      expect(find.textContaining(reason), findsNothing);
+      expect(find.text('Completed committed-source read'), findsNothing);
+      expect(
+        find.text('Previous committed-source read — historical'),
+        findsOneWidget,
+      );
+      expect(c.lastObserved!.recordJson, prior);
+      expect(c.canPreparePlanning, isFalse);
+      expect(c.canCreateAdvisory, isFalse);
+      expect(host.calls, 2);
+
+      await t.enterText(find.byType(TextField).first, 'c' * 40);
+      await t.pumpAndSettle();
+      expect(find.text('Previous source refusal — historical'), findsOneWidget);
+      expect(find.text('Source read refused'), findsNothing);
+      expect(c.commit, 'c' * 40);
+      host.refused = false;
+      entry(t, source)();
+      await t.pumpAndSettle();
+      expect(host.calls, 2);
+      answer(t, read)();
+      await t.pumpAndSettle();
+      expect(host.calls, 3);
+      expect(find.textContaining(guidance), findsNothing);
+      expect(find.text('Completed committed-source read'), findsOneWidget);
+    });
+  }
+
   testWidgets('covering the source panel after approval prevents dispatch', (
     t,
   ) async {

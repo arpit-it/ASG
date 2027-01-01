@@ -280,6 +280,10 @@ class PackStore:
                 names.append(entry.name)
                 if len(names) > NAMESPACE_COUNT:
                     raise PackReadError('bounds')
+        # A loose-only repository can have an empty objects/pack directory.
+        if not names:
+            self.check()
+            return (), ()
         names.sort()
         groups = {}
         for name in names:

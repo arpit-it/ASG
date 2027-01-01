@@ -2,7 +2,10 @@
 # Copyright 2026 Arpit Sinha
 """Owned independent pack/index fixtures; never executes Git or project code."""
 import hashlib
+from pathlib import Path
 import struct
+import tempfile
+from types import SimpleNamespace
 import unittest
 import zlib
 
@@ -139,6 +142,41 @@ class PackIndexTest(unittest.TestCase):
                     raise Cancelled()
             with self.subTest(after=after), self.assertRaises(Cancelled):
                 self.parse(check=check)
+
+
+class PackCatalogTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.folder = root / 'pack'
+        self.folder.mkdir()
+        reader = SimpleNamespace(objects=root, directory=lambda parent, name: parent / name)
+        self.store = subject.PackStore(reader, lambda: None, None, None)
+
+    def test_empty_pack_directory_has_no_matching_object(self):
+        with self.assertRaisesRegex(subject.PackReadError, '^missing_loose_object$'):
+            self.store.read('commit', 'a' * 40)
+        self.assertEqual(self.store.object_count, 0)
+        self.assertEqual(list(self.folder.iterdir()), [])
+
+    def test_lone_sidecars_and_incomplete_pairs_are_not_empty(self):
+        stem = 'pack-' + 'b' * 40
+        for name in ('multi-pack-index', stem + '.pack', stem + '.idx', stem + '.rev', 'unknown'):
+            with self.subTest(name=name):
+                entry = self.folder / name
+                entry.touch()
+                with self.assertRaisesRegex(subject.PackReadError, '^unsupported_layout$'):
+                    self.store.read('commit', 'a' * 40)
+                entry.unlink()
+
+    def test_stop_precedes_missing_object_even_with_no_entries(self):
+        def stop():
+            raise InterruptedError()
+
+        self.store.check = stop
+        with self.assertRaises(InterruptedError):
+            self.store.read('commit', 'a' * 40)
 
 
 class DeltaProgramTest(unittest.TestCase):
