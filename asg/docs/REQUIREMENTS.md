@@ -44297,3 +44297,11 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     the destination empty. Create copy must record one reviewed
     attempt. Older chooser, review and reload actions must leave
     newer destination edits and review decisions intact.
+  - F17-MAC-A1 / #404. [PR #1714](https://github.com/arpit-it/ASG/pull/1714)
+    merged at 7a3cce07. The real workspace baseline-copy dialog now
+    has isolated coverage for cancellation and a single approved copy.
+    Ten live source and repair cases passed on 80c3898e.
+  - F17-MAC-A1 / #404, in progress. Make comparison reachable from
+    the proposed-copy screen reached via the original copy, as well
+    as workspace history. Keep the selected attempt and whole edit
+    journal fixed. Require fresh consent before reading either copy.

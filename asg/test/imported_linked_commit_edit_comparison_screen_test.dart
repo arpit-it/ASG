@@ -7,13 +7,42 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/views/imported_linked_commit_edit_comparison_screen.dart';
 import 'package:asg/views/imported_project_workspace.dart';
+import 'package:asg/services/imported_linked_commit_edit_store.dart';
 import 'package:asg/views/imported_linked_commit_edit_screen.dart';
 
 import 'imported_linked_commit_context_test.dart' show planningInspection;
 
 import 'imported_linked_commit_edit_comparison_controller_test.dart' as f;
-import 'imported_linked_commit_edit_comparison_store_test.dart' show ready;
+import 'imported_linked_commit_edit_comparison_store_test.dart'
+    show ready, Records;
+import 'imported_linked_commit_edit_store_test.dart'
+    show readyOriginalCopy, selectedRequest;
+import 'imported_linked_commit_edit_comparison_request_test.dart'
+    as fixture
+    show history;
 import 'imported_commit_copy_screen_test.dart' show reveal;
+
+Future<Records> _preparedCopies() async {
+  final original = await readyOriginalCopy();
+  final store = ImportedLinkedCommitEditStore(
+    original.records,
+    journalRunner: (job) async => runLinkedEditJournalJob(job),
+  );
+  final lease = store.acquire();
+  try {
+    final selection = await store.read(planningInspection(), lease: lease);
+    final prepared = fixture.history(selectedRequest(selection));
+    final records = Records();
+    records.values.addAll(original.records.values);
+    records.values[ImportedLinkedCommitEditStore.key(prepared.root)] =
+        prepared.recordJson;
+    return records;
+  } finally {
+    store.release(lease);
+    original.c.dispose();
+    original.plan.dispose();
+  }
+}
 
 void main() {
   for (final covered in [false, true]) {
@@ -376,10 +405,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
-  testWidgets(
-    'saved proposed-copy history opens exact linked comparison review without read effects',
-    (tester) async {
-      final records = ready();
+  for (final entry in [
+    'Open saved linked comparison',
+    'Open saved linked baseline-copy history',
+    'Open saved linked proposed-copy history',
+  ]) {
+    testWidgets('$entry pins comparison without reading either copy', (
+      tester,
+    ) async {
+      final active = entry == 'Open saved linked comparison';
+      final records = active ? await _preparedCopies() : ready();
+      final before = Map.of(records.values);
       await tester.pumpWidget(
         MaterialApp(
           home: ImportedProjectWorkspace(
@@ -389,11 +425,26 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await reveal(
-        tester,
-        find.text('Open saved linked proposed-copy history'),
-      );
-      await tester.tap(find.text('Open saved linked proposed-copy history'));
+      await reveal(tester, find.text(entry));
+      await tester.tap(find.text(entry));
+      if (active) {
+        await tester.pumpAndSettle();
+        final original = find.text('Review linked original-baseline copy');
+        await reveal(tester, original);
+        await tester.tap(original);
+      }
+      VoidCallback? openEdit;
+      if (entry != 'Open saved linked proposed-copy history') {
+        await tester.pumpAndSettle();
+        final edit = active
+            ? 'Review a separate linked proposed copy'
+            : 'Open linked proposed-copy history';
+        await reveal(tester, find.text(edit));
+        openEdit = tester
+            .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, edit))
+            .onPressed!;
+        await tester.tap(find.text(edit));
+      }
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       final history = tester
@@ -409,6 +460,24 @@ void main() {
       }
       expect(history.busy, false);
       await tester.pumpAndSettle();
+      final screen = tester.widget<ImportedLinkedCommitEditScreen>(
+        find.byType(ImportedLinkedCommitEditScreen),
+      );
+      expect(history.historyOnly, !active);
+      if (openEdit != null) {
+        openEdit();
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<ImportedLinkedCommitEditScreen>(
+                find.byType(ImportedLinkedCommitEditScreen),
+              )
+              .controller,
+          same(history),
+        );
+      }
+      expect(screen.onCompare, isNotNull);
+      final prepared = history.history!.lastPrepared!;
       await reveal(tester, find.text('Compare saved linked proposed copy'));
       await tester.tap(find.text('Compare saved linked proposed copy'));
       await tester.pump();
@@ -429,6 +498,18 @@ void main() {
       expect(
         find.byType(ImportedLinkedCommitEditComparisonScreen),
         findsOneWidget,
+      );
+      expect(comparison.expectedEditHistoryDigest, history.history!.digest);
+      expect(comparison.selectedAttemptId, prepared.request.attemptId);
+      expect(comparison.result, isNull);
+      expect(comparison.lastObserved, isNull);
+      expect(
+        tester
+            .widget<ImportedLinkedCommitEditComparisonScreen>(
+              find.byType(ImportedLinkedCommitEditComparisonScreen),
+            )
+            .onReviewSdk,
+        isNotNull,
       );
       final selected = comparison.request;
       final route = ModalRoute.of(
@@ -470,9 +551,12 @@ void main() {
         );
         expect(find.text('Read both complete saved copies?'), findsNothing);
       }
+      expect(comparison.result, isNull);
+      expect(comparison.lastObserved, isNull);
+      expect(records.values, before);
       expect(records.writes, everyElement(isEmpty));
-    },
-  );
+    });
+  }
   testWidgets(
     'SDK handoff requires a current matching comparison and preserves exact objects',
     (tester) async {

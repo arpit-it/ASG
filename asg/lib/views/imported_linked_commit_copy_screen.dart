@@ -5,7 +5,7 @@ import 'dart:async';
 import '../controllers/imported_linked_commit_edit_controller.dart';
 import '../services/imported_linked_commit_edit_store.dart';
 import '../services/imported_linked_commit_edit_host_factory.dart';
-import 'imported_linked_commit_edit_screen.dart';
+import 'imported_linked_commit_edit_route.dart';
 
 import 'package:flutter/material.dart';
 
@@ -207,6 +207,29 @@ class _ImportedLinkedCommitCopyScreenState
     }
   }
 
+  VoidCallback? _editAction(ImportedLinkedCommitCopyRecord history) {
+    final owner = c;
+    bool available() =>
+        !owner.busy &&
+        !history.needsRecovery &&
+        identical(owner.history, history);
+    if (!available()) return null;
+    return () {
+      if (!_showing(owner) || !available()) return;
+      openLinkedCommitEdit(
+        context,
+        ImportedLinkedCommitEditController(
+          root: owner.root,
+          inspection: owner.inspection,
+          expectedCopyDigest: history.digest,
+          store: ImportedLinkedCommitEditStore(owner.store.records),
+          host: createImportedLinkedCommitEditHost(),
+          reader: createImportedLinkedCommitCopyRecheckHost(),
+        ),
+      );
+    };
+  }
+
   List<Widget> _history(ImportedLinkedCommitCopyRecord history) => [
     Text(
       'Retained copy attempts: ${history.attempts.length} / ${ImportedLinkedCommitCopyRecord.attemptLimit}',
@@ -245,24 +268,7 @@ class _ImportedLinkedCommitCopyScreenState
         child: const Text('Review this saved copy for a read-only recheck'),
       ),
       OutlinedButton(
-        onPressed: c.busy || history.needsRecovery
-            ? null
-            : () {
-                final controller = ImportedLinkedCommitEditController(
-                  root: c.root,
-                  inspection: c.inspection,
-                  expectedCopyDigest: history.digest,
-                  store: ImportedLinkedCommitEditStore(c.store.records),
-                  host: createImportedLinkedCommitEditHost(),
-                  reader: createImportedLinkedCommitCopyRecheckHost(),
-                );
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) =>
-                        ImportedLinkedCommitEditScreen(controller: controller),
-                  ),
-                );
-              },
+        onPressed: _editAction(history),
         child: Text(
           c.historyOnly
               ? 'Open linked proposed-copy history'
