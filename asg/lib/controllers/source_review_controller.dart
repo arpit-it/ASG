@@ -39,9 +39,8 @@ import '../services/requirements_store.dart';
 import '../services/source_review_snapshot.dart';
 import 'base_controller.dart';
 
-typedef SessionRequestHistoryReader = List<SessionProposalRequest> Function(
-  String sessionId,
-);
+typedef SessionRequestHistoryReader =
+    FutureOr<List<SessionProposalRequest>> Function(String sessionId);
 
 typedef SourceSnapshotReader = Future<Map<String, String>> Function(
   GeneratedProject project,
@@ -76,11 +75,13 @@ class SourceReviewController extends BaseController {
        _readSnapshot = readSnapshot ?? readSourceReviewSnapshot,
        _readRequestHistory =
            readRequestHistory ??
-           ((sessionId) => SessionProposalRequestStore(
-             records,
-             project.id,
-             sessionId,
-           ).load().requests),
+           ((sessionId) => records is SourceReviewHistoryStorage
+               ? records.readInitialHistory(project.id, sessionId)
+               : SessionProposalRequestStore(
+                   records,
+                   project.id,
+                   sessionId,
+                 ).load().requests),
        _readSelectedRepairHistory =
            readSelectedRepairHistory ??
            SelectedRepairRequestStore(records, project.id).reload,
@@ -96,7 +97,7 @@ class SourceReviewController extends BaseController {
     }
     refreshApproval();
     refreshPresets();
-    refreshRequestHistory();
+    unawaited(refreshRequestHistory());
     unawaited(refreshSelectedRepairHistory());
   }
 
@@ -550,14 +551,15 @@ class SourceReviewController extends BaseController {
   int _historyEpoch = 0;
 
   /// Observations only: reload neither requests source nor restores a proposal.
-  void refreshRequestHistory() {
+  Future<void> refreshRequestHistory() async {
     if (isDisposed) return;
     final epoch = ++_historyEpoch;
     final selected = selectedSession;
     if (selected == null) return;
     try {
+      final result = _readRequestHistory(selected.sessionId);
       final values = List<SessionProposalRequest>.unmodifiable(
-        _readRequestHistory(selected.sessionId),
+        result is Future<List<SessionProposalRequest>> ? await result : result,
       );
       if (isDisposed ||
           epoch != _historyEpoch ||
@@ -1000,7 +1002,7 @@ class SourceReviewController extends BaseController {
       }
     } finally {
       _busy = false;
-      refreshRequestHistory();
+      unawaited(refreshRequestHistory());
       unawaited(refreshSelectedRepairHistory());
       if (_cancelled) _status = 'Review cancelled. No files changed.';
       update();

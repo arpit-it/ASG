@@ -8,6 +8,7 @@ import '../models/model_request_provenance.dart';
 import '../models/repair_attempt.dart';
 import '../models/structured_proposal_json.dart';
 import '../models/selected_repair_request.dart';
+import '../models/session_proposal_request.dart';
 import 'repair_request_context.dart';
 import 'record_storage.dart';
 import 'requirements_store.dart';
@@ -69,7 +70,12 @@ final class SelectedRepairRequestCapture {
 
 /// A read-only page. Never refresh the cached execution or budget records
 /// from a history operation.
-abstract interface class SelectedRepairHistoryStorage implements RecordStorage {
+abstract interface class SourceReviewHistoryStorage implements RecordStorage {
+  Future<List<SessionProposalRequest>> readInitialHistory(
+    String projectId,
+    String sessionId,
+  );
+
   Future<SelectedRepairHistory> readRepairHistory(
     String projectId,
     String sessionId,
@@ -86,7 +92,7 @@ final class SelectedRepairRequestStore {
 
   FutureOr<SelectedRepairHistory> reload(String sessionId) {
     final source = records;
-    if (source is SelectedRepairHistoryStorage) {
+    if (source is SourceReviewHistoryStorage) {
       return source.readRepairHistory(projectId, sessionId);
     }
     return load(sessionId);

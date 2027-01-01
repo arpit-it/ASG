@@ -60,6 +60,7 @@ import '../models/portable_project_archive.dart';
 
 import '../models/repair_attempt.dart';
 import '../models/selected_repair_request.dart';
+import '../models/session_proposal_request.dart';
 import 'selected_repair_request_store.dart';
 import '../models/candidate_repair_lineage.dart';
 
@@ -100,7 +101,7 @@ import '../models/html/html_approved_preview_observation.dart';
 /// One database/session per application isolate. Original preferences are retained.
 class StudioDatabase
     implements
-        SelectedRepairHistoryStorage,
+        SourceReviewHistoryStorage,
         ModelSettingsRecoveryStorage,
         DiagnosticHistoryStorage,
         AskHistoryStorage,
@@ -620,6 +621,17 @@ class StudioDatabase
     } else {
       validate(key, value);
     }
+  }
+
+  @override
+  Future<List<SessionProposalRequest>> readInitialHistory(
+    String projectId,
+    String sessionId,
+  ) async {
+    final key = SessionProposalRequestStore(this, projectId, sessionId).key;
+    final raw = await _records.record(key).get(database);
+    if (raw == null) return const [];
+    return SessionProposalRequestStore.decode(key, raw).requests;
   }
 
   @override
