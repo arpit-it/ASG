@@ -37,9 +37,12 @@ class ImportedLinkedCommitEditController extends BaseController {
   final ProjectInspection? inspection;
   final String? expectedCopyDigest;
   final FolderPicker _picker;
-  ImportedLinkedCommitProposalRecord? get currentProposal => _selected?.saved;
+  ImportedLinkedCommitProposalRecord? get currentProposal =>
+      _inputsCurrent ? _selected?.saved : null;
   String? get originalCopyPath =>
       _selected?.copyHistory.lastPrepared?.observation?.copyPath;
+  // The view also uses this identity for its Reload action. A stale Plan
+  // must block a new read without preventing a reload of the same selection.
   ImportedLinkedCommitEditSelection? get readReview =>
       _original?.current == false ? null : _selected;
   bool get canPick => canReview && _picker.supported;
@@ -89,7 +92,13 @@ class ImportedLinkedCommitEditController extends BaseController {
   ImportedLinkedCommitEditRecord? get history => _history;
   ImportedLinkedCommitEditRequest? get draft => _draft;
   ImportedLinkedCommitEditObservation? get reported => _reported;
-  String? get error => _error;
+  String? get error {
+    if (_error != null || isDisposed || busy || !_ready || _inputsCurrent) {
+      return _error;
+    }
+    return 'Saved inputs changed. Reload proposal inputs and history before reviewing the original copy.';
+  }
+
   bool get busy =>
       _busy || _operationPending || _cancelPending || _disposePending;
   bool get historyOnly => inspection == null;
@@ -127,24 +136,32 @@ class ImportedLinkedCommitEditController extends BaseController {
       !isDisposed &&
       !busy &&
       _ready &&
-      (_original?.current ?? true) &&
       host.supported &&
       reader.supported &&
       !cleanupUncertain &&
       !store.readBusy &&
-      (_history?.canBegin ?? false);
-  bool get stale {
-    if (_stale || _original?.current == false) return true;
-    if (_draft == null) return false;
+      (_history?.canBegin ?? false) &&
+      _inputsCurrent;
+
+  // A sibling view may already have refreshed this session's Plan. Check
+  // the whole selection before offering a read, even before a draft exists.
+  // The durable check in review still protects against unseen peer changes.
+  bool get _inputsCurrent {
+    final selected = _selected;
+    if (selected == null || _original?.current == false) return false;
     try {
-      store.requireInputs(_selected!.inputs);
-      return false;
-    } catch (_) {
+      store.requireInputs(selected.inputs);
       return true;
+    } catch (_) {
+      return false;
     }
   }
 
-  bool get canPrepare => canReview && _draft != null && !stale;
+  bool get stale =>
+      _stale ||
+      _original?.current == false ||
+      (_draft != null && !_inputsCurrent);
+  bool get canPrepare => canReview && _draft != null && !_stale;
   bool get canAcknowledge =>
       !isDisposed &&
       !busy &&
