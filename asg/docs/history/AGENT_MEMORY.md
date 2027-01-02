@@ -31542,3 +31542,9 @@ This provides no coordination across isolates or separate processes.
 cover overlapping source disposals and independent repositories. The scope
 is one open database object in one isolate. Edit comparison also needs to
 register its own pending cleanup while it holds the delegated source lease.
+
+### 2 January 2027 · #404 comparison recovery
+
+[PR #1745](https://github.com/arpit-it/ASG/pull/1745) merged at 4c174e68acddd3b0f084f9849bd2f5a55dbb78ad.
+[CI and review](https://github.com/arpit-it/ASG/issues/404#issuecomment-8294374730) verified peer exclusion through comparison cleanup.
+Diagnostics shares this lease chain. Its original controller retains recovery authority.

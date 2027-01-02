@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 import 'dart:async';
+
 import 'dart:convert';
 
 import 'saved_linked_dart_observation_store_test.dart'
@@ -14,7 +15,8 @@ import 'package:flutter/foundation.dart' show FlutterError;
 import 'package:asg/controllers/imported_linked_dart_diagnostics_controller.dart';
 import 'package:asg/models/imported_linked_dart_diagnostics.dart';
 import 'package:asg/services/imported_linked_dart_diagnostics_host.dart';
-import 'package:asg/services/record_storage.dart' show CopyReviewStorage;
+import 'package:asg/services/record_storage.dart'
+    show CopyReviewStorage, SourceReadScope;
 import 'package:asg/services/inspected_folder_store.dart';
 import 'package:asg/services/imported_linked_commit_edit_comparison_store.dart';
 
@@ -172,7 +174,60 @@ class TrackedCleanupStore extends ImportedLinkedDartDiagnosticsStore {
   Object acquire() => acquired = super.acquire();
 }
 
+class _DatabaseSnapshot extends Records implements SourceReadScope {
+  _DatabaseSnapshot(this.sourceReadScope);
+  @override
+  final Object sourceReadScope;
+}
+
 void main() {
+  test('peer waits for cancellation after a stopped SDK review', () async {
+    final scope = Object(), gate = Completer<void>();
+    final first = _DatabaseSnapshot(scope)..values.addAll(ready().values);
+    final second = _DatabaseSnapshot(scope)..values.addAll(first.values);
+    final peer = storeFor(second);
+    final frame = Completer<ImportedLinkedDartSdkReviewObservation>();
+    final host = Host()
+      ..review = ((_) => frame.future)
+      ..cancelling = (() => gate.future);
+    final owner = controller(first, host);
+    addTearDown(() => close(owner));
+    await owner.load();
+    final request = (await owner.prepareSdkReview('/sdk'))!;
+    final pending = owner.reviewSdk(request);
+    await until(() => host.reviews == 1);
+    final stopping = owner.stop();
+    try {
+      frame.complete(reviewed(request));
+      await pending;
+      expect(peer.acquire, throwsStateError);
+    } finally {
+      gate.complete();
+      await stopping;
+    }
+    final lease = peer.acquire();
+    peer.release(lease);
+  });
+  test('peer cannot acquire while diagnostics disposes', () async {
+    final scope = Object(), gate = Completer<void>();
+    final first = _DatabaseSnapshot(scope)..values.addAll(ready().values);
+    final second = _DatabaseSnapshot(scope)..values.addAll(first.values);
+    final peer = storeFor(second);
+    final host = Host()..disposing = (() => gate.future);
+    final owner = controller(first, host);
+    await owner.load();
+    owner.dispose();
+    try {
+      expect(storeFor(first).readBusy, isTrue);
+      expect(peer.acquire, throwsStateError);
+    } finally {
+      gate.complete();
+      await owner.cleanupFuture;
+    }
+    final lease = peer.acquire();
+    peer.release(lease);
+  });
+
   for (final action in ['Stop', 'dispose', 'storage failure']) {
     test('$action during receipt refresh prevents SDK selection', () async {
       final fixture = Fixture(), host = Host();
