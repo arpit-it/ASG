@@ -19,7 +19,10 @@ class ImportedLinkedCommitEditComparisonController extends BaseController {
     required this.host,
     this.expectedEditHistoryDigest,
     String Function()? comparisonId,
-  }) : _comparisonId = comparisonId ?? _nonce;
+  }) : _comparisonId = comparisonId ?? _nonce {
+    _cleanupChanges = store.cleanupChanges.listen((_) => update());
+  }
+  late final StreamSubscription<void> _cleanupChanges;
   final String root, selectedAttemptId;
   final String? expectedEditHistoryDigest;
   final ImportedLinkedCommitEditComparisonStore store;
@@ -249,6 +252,7 @@ class ImportedLinkedCommitEditComparisonController extends BaseController {
   Future<void> stop() async {
     if (!canStop) return;
     _stopped = true;
+    if (_lease case final token?) store.beginCleanup(token);
     if (reloading) {
       // No native worker started. Keep any lease until the read settles.
       _error = 'Reload stopped. Reload the comparison review to continue.';
@@ -307,8 +311,10 @@ class ImportedLinkedCommitEditComparisonController extends BaseController {
   void dispose() {
     if (isDisposed) return;
     _retired = true;
+    unawaited(_cleanupChanges.cancel());
     _generation++;
     _stopped = true;
+    if (_lease case final token?) store.beginCleanup(token);
     _disposePending = true;
     // Retire immediately. Only notifier teardown waits for notification unwind.
     if (_notificationDepth == 0) {

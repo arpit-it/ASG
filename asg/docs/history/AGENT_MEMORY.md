@@ -31534,3 +31534,11 @@ linked source Stop or disposal they block new linked reads until all
 pending cleanup finishes. Release still requires the original records
 object and token. Stores without a shared scope keep per-object behavior.
 This provides no coordination across isolates or separate processes.
+
+### 1 January 2027 · #404 linked cleanup
+
+[PR #1744](https://github.com/arpit-it/ASG/pull/1744) merged at f2e0876d3b059c3bd4f6bb8a32c10e1ac983c834.
+[Validation and review](https://github.com/arpit-it/ASG/issues/404#issuecomment-8293230368)
+cover overlapping source disposals and independent repositories. The scope
+is one open database object in one isolate. Edit comparison also needs to
+register its own pending cleanup while it holds the delegated source lease.

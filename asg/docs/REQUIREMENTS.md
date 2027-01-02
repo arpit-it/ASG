@@ -44499,3 +44499,9 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     finishes. Preserve ordinary concurrent peer inspection.
     Only the owning snapshot and matching token can release a read.
     Keep independent databases usable.
+
+- F17-MAC-A1 / F20 follow-up under #404. After [#1744](https://github.com/arpit-it/ASG/pull/1744)
+  merged at f2e0876d3b059c3bd4f6bb8a32c10e1ac983c834, a separate comparison view
+  could still acquire during disposal of a pending load. Verify both Stop
+  and disposal block that acquisition until the load settles, permit retry,
+  and leave the source, stored records and prior outputs unchanged.

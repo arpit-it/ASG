@@ -11,6 +11,7 @@ import 'package:asg/models/imported_linked_commit_edit_comparison_observation.da
 import 'package:asg/services/imported_linked_commit_edit_comparison_host.dart';
 import 'package:asg/services/imported_linked_commit_edit_comparison_store.dart';
 import 'package:asg/services/inspected_folder_store.dart';
+import 'package:asg/services/record_storage.dart';
 
 import 'imported_linked_commit_edit_comparison_store_test.dart'
     show Records, ready;
@@ -135,6 +136,12 @@ ImportedLinkedCommitEditComparisonController trackedController(
     host: host,
     comparisonId: () => r.comparisonId,
   );
+}
+
+class _Snapshot extends Records implements SourceReadScope {
+  _Snapshot(this.sourceReadScope);
+  @override
+  final Object sourceReadScope;
 }
 
 void main() {
@@ -558,45 +565,64 @@ void main() {
       await c.cleanupFuture;
     },
   );
-  test(
-    'existing active linked load codec retains ownership after clean disposal',
-    () async {
-      final records = ready(), host = Host(), gate = Completer<void>();
-      var enteredCodec = false;
-      final r = intent();
-      final store = ImportedLinkedCommitEditComparisonStore(
-        records,
-        selectionRunner: (job) async {
-          enteredCodec = true;
-          await gate.future;
-          return runLinkedComparisonSelectionJob(job);
-        },
-      );
-      final c = ImportedLinkedCommitEditComparisonController(
-        root: r.root,
-        selectedAttemptId: r.editAttemptId,
-        store: store,
-        host: host,
-        comparisonId: () => r.comparisonId,
-      );
-      final before = Map.of(records.values), pending = c.load();
-      await until(() => enteredCodec);
-      c.dispose();
-      await c.cleanupFuture;
-      expect(store.readBusy, true);
-      expect(
-        () => ImportedLinkedCommitEditComparisonStore(records).acquire(),
-        throwsStateError,
-      );
-      gate.complete();
-      await pending;
-      expect(store.readBusy, false);
-      expect(c.request, isNull);
-      expect(host.calls, 0);
-      expect(records.values, before);
-      expect(records.writes, everyElement(isEmpty));
-    },
-  );
+  for (final dispose in [true, false]) {
+    test(
+      'peer waits for comparison load after ${dispose ? 'disposal' : 'Stop'}',
+      () async {
+        final scope = Object();
+        final records = _Snapshot(scope)..values.addAll(ready().values);
+        final peer = ImportedLinkedCommitEditComparisonStore(
+          _Snapshot(scope)..values.addAll(records.values),
+        );
+        final host = Host(), gate = Completer<void>();
+        var enteredCodec = false;
+        final r = intent();
+        final store = ImportedLinkedCommitEditComparisonStore(
+          records,
+          selectionRunner: (job) async {
+            enteredCodec = true;
+            await gate.future;
+            return runLinkedComparisonSelectionJob(job);
+          },
+        );
+        final c = ImportedLinkedCommitEditComparisonController(
+          root: r.root,
+          selectedAttemptId: r.editAttemptId,
+          store: store,
+          host: host,
+          comparisonId: () => r.comparisonId,
+        );
+        final before = Map.of(records.values), pending = c.load();
+        await until(() => enteredCodec);
+        if (dispose) {
+          c.dispose();
+          await c.cleanupFuture;
+        } else {
+          addTearDown(c.dispose);
+          await c.stop();
+        }
+        try {
+          expect(peer.readBusy, isTrue);
+          expect(peer.acquire, throwsStateError);
+          expect(store.readBusy, true);
+          expect(
+            () => ImportedLinkedCommitEditComparisonStore(records).acquire(),
+            throwsStateError,
+          );
+        } finally {
+          gate.complete();
+          await pending;
+        }
+        final retry = peer.acquire();
+        peer.release(retry);
+        expect(store.readBusy, false);
+        expect(c.request, isNull);
+        expect(host.calls, 0);
+        expect(records.values, before);
+        expect(records.writes, everyElement(isEmpty));
+      },
+    );
+  }
   test('Stop receipt warns before the comparison settles', () async {
     final records = ready(), host = Host();
     final gate = Completer<ImportedLinkedCommitEditComparisonObservation>();
