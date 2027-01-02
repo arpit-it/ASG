@@ -43606,3 +43606,28 @@ I verified the exact tested tree 25279e3c4b6f5e6bee64f7ad53ee3636bc037e08 on sig
 | [#1745](https://github.com/arpit-it/ASG/pull/1745) | 87293572c00fc1f2e9ee5ed12c4359cc6cc845a2 | [COMMENTED](https://github.com/arpit-it/ASG/pull/1745#pullrequestreview-6586875517) | [164808695086, 164809208888, 164810386389, 164810386378](https://github.com/arpit-it/ASG/actions/runs/53220186878) | 4c174e68acddd3b0f084f9849bd2f5a55dbb78ad | [164810624486](https://github.com/arpit-it/ASG/actions/runs/53220776086/job/164810624486) |
 
 Diagnostics disposal reproduced a separate peer acquisition during shutdown. #404 remains open for recovery and workflow acceptance.
+
+### F17-MAC-A1 / F20 · #404 · 1 January 2027
+
+Diagnostics now reserves the worker through Stop and disposal across views of the same open database.
+
+Analysis clean, 97 diagnostics tests and 114 policy guards passed. Published revision passed 49 controller tests and an isolated failed disposal test. Only the original owner recovered, then the peer acquired.
+
+I verified the exact tested tree 5fa20d604bfccea9723ac353a5589419a97c42d3 on signed main. The local reviewer accepted the head under owner authorization. GitHub recorded a comment. Both required contexts passed on the current base with zero unresolved threads. The four CI job IDs below cover scope, selected regressions, Flutter and Python in that order.
+
+| PR | Tested head | Fresh review | Passing CI jobs | Protected merge | Main build |
+| --- | --- | --- | --- | --- | --- |
+| [#1746](https://github.com/arpit-it/ASG/pull/1746) | 6a9d90b2eb8ee6996bd46e2ac7fe38b509106dbe | [COMMENTED](https://github.com/arpit-it/ASG/pull/1746#pullrequestreview-6586921901) | [164812212623, 164812595599, 164814167899, 164814167861](https://github.com/arpit-it/ASG/actions/runs/53221264213) | 417f2509a865107f9c0409b0ea775cd9cf74a2e6 | [164814531895](https://github.com/arpit-it/ASG/actions/runs/53221969214/job/164814531895) |
+
+On merged main 417f2509, 136 public branch tests passed including temporary redirect and timeout fixtures. These were offline tests. Keep #404 open for live provider and remaining existing-repository workflow acceptance.
+
+### 2 January 2027 · #404 isolated diagnostics
+
+Two temporary linked Git repositories exercised public branch selection,
+saved advice, Plan approval, proposal, copy recovery and comparison. The
+provider and advisory responses were simulated. Native analysis reproduced
+an unrecoverable cleanup warning when a proposed test changed after SDK
+review. With the app factory's read-only comparison, the stale request
+failed without reserving a staging workspace. Restoring the file required
+a fresh review. Both retries produced clean selected-file observations.
+The check covers the selected file only. Packaged acceptance remains open.

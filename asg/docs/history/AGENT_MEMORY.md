@@ -31548,3 +31548,13 @@ register its own pending cleanup while it holds the delegated source lease.
 [PR #1745](https://github.com/arpit-it/ASG/pull/1745) merged at 4c174e68acddd3b0f084f9849bd2f5a55dbb78ad.
 [CI and review](https://github.com/arpit-it/ASG/issues/404#issuecomment-8294374730) verified peer exclusion through comparison cleanup.
 Diagnostics shares this lease chain. Its original controller retains recovery authority.
+
+### 2 January 2027 · #404 diagnostics and copy changes
+
+[PR #1746](https://github.com/arpit-it/ASG/pull/1746) merged at
+417f2509a865107f9c0409b0ea775cd9cf74a2e6. [Review and jobs](https://github.com/arpit-it/ASG/issues/404#issuecomment-8294563585)
+verified original cleanup ownership. A later native fixture changed a
+proposed test file after SDK review. Staging could no longer confirm
+cleanup and explicit recovery failed. The app's native host now checks the
+copies before staging. This cannot exclude changes during staging itself.
+Keep the staging checks and uncertain-cleanup block in place.
