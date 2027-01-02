@@ -14,6 +14,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
 
 import '../models/imported_dart_support_manifest.dart';
+import '../models/imported_linked_commit_edit_comparison_observation.dart';
 import '../models/imported_joint_dart_diagnostics.dart';
 import '../models/imported_linked_dart_diagnostics.dart';
 import '../models/original_dart_staging_request.dart';
@@ -22,6 +23,8 @@ import '../models/structured_proposal_json.dart'
 import '../models/imported_linked_dart_bootstrap_launch.dart';
 import 'imported_linked_dart_bootstrap_entry.dart';
 import 'imported_linked_dart_diagnostics_host.dart';
+import 'imported_linked_commit_edit_comparison_host.dart';
+import 'imported_linked_commit_edit_comparison_host_native.dart';
 
 part 'imported_linked_dart_native_resources.dart';
 
@@ -3881,7 +3884,9 @@ Future<Process> _start(
 );
 
 ImportedLinkedDartDiagnosticsHost createImportedLinkedDartDiagnosticsHost() =>
-    NativeImportedLinkedDartDiagnosticsHost();
+    NativeImportedLinkedDartDiagnosticsHost(
+      createCopyCheck: () => NativeImportedLinkedCommitEditComparisonHost(),
+    );
 
 const _failed =
     'Linked SDK review could not be confirmed. Reopen current copy history before retrying.';
@@ -3939,9 +3944,48 @@ final class _DiagnosticsJob {
   final done = Completer<void>();
   ImportedLinkedDartWorkspaceDirectories? owner;
   Timer? timer;
+  ImportedLinkedCommitEditComparisonHost? checking;
+  Future<void>? cancellation;
+  bool checkSettled = true;
+  Future<void> checkCopies(
+    ImportedLinkedDartDiagnosticsRequest request,
+    ImportedLinkedCommitEditComparisonHost Function() createCheck,
+  ) async {
+    final reader = createCheck();
+    checking = reader;
+    try {
+      check();
+      final observed = await reader.compare(request.comparison);
+      if (observed.requestDigest != request.comparison.digest ||
+          observed.status !=
+              ImportedLinkedCommitEditComparisonStatus.matching) {
+        throw StateError(_failed);
+      }
+    } finally {
+      checking = null;
+      await cancellation;
+      try {
+        await reader.dispose();
+      } catch (_) {
+        checkSettled = false;
+        rethrow;
+      }
+      if (!reader.cleanupConfirmed) checkSettled = false;
+    }
+    if (!checkSettled) throw StateError(_cleanupFailed);
+    check();
+  }
+
   bool stopped = false, ownerAttempted = false;
   void interrupt() {
+    if (stopped) return;
     stopped = true;
+    final reader = checking;
+    if (reader != null) {
+      cancellation = Future<void>.sync(reader.cancel).catchError((Object _) {
+        checkSettled = false;
+      });
+    }
     owner?.stop();
   }
 
@@ -3955,6 +3999,7 @@ final class _DiagnosticsJob {
 class NativeImportedLinkedDartDiagnosticsHost
     implements ImportedLinkedDartDiagnosticsHost {
   NativeImportedLinkedDartDiagnosticsHost({
+    this._createCopyCheck,
     Future<Map<String, String>> Function()? loadAssets,
     ImportedLinkedDartWorkspaceDirectories Function()?
     createDiagnosticsWorkspace,
@@ -3990,6 +4035,7 @@ class NativeImportedLinkedDartDiagnosticsHost
   final bool Function(int) _groupExists;
   final ImportedLinkedDartWorkspaceDirectories Function()
   _createDiagnosticsWorkspace;
+  final ImportedLinkedCommitEditComparisonHost Function()? _createCopyCheck;
   _DiagnosticsJob? _diagnosticJob;
   _ReviewJob? _job;
   Future<void>? _recovery;
@@ -4056,6 +4102,12 @@ class NativeImportedLinkedDartDiagnosticsHost
           )) {
         throw const FormatException();
       }
+      // Reject an already changed copy before the native staging boundary.
+      // Staging still verifies both copies independently against later changes.
+      final createCheck = _createCopyCheck;
+      if (createCheck != null) {
+        await job.checkCopies(request, createCheck);
+      }
       job.ownerAttempted = true;
       final owner = _createDiagnosticsWorkspace();
       job.owner = owner;
@@ -4101,7 +4153,7 @@ class NativeImportedLinkedDartDiagnosticsHost
           cleaned = false;
         }
       } else {
-        cleaned = !job.ownerAttempted;
+        cleaned = !job.ownerAttempted && job.checkSettled;
       }
       if (cleaned && identical(_diagnosticJob, job)) _diagnosticJob = null;
       job.done.complete();

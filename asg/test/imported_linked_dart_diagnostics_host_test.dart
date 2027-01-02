@@ -84,6 +84,8 @@ import 'package:asg/services/imported_linked_dart_diagnostics_host_stub.dart'
     show UnsupportedImportedLinkedDartDiagnosticsHost;
 
 import 'imported_linked_commit_edit_comparison_host_test.dart' as comparison;
+import 'imported_linked_commit_edit_comparison_controller_test.dart'
+    as copy_check;
 import 'imported_linked_commit_edit_host_test.dart' show CopyProcess;
 
 import 'package:asg/models/imported_linked_commit_source_history.dart';
@@ -5067,6 +5069,78 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
     );
   }
 
+  for (final stop in [false, true]) {
+    test(
+      '${stop ? "Stop" : "Changed input"} before diagnostics staging releases clean reader',
+      () async {
+        final entered = Completer<void>(), gate = Completer<void>();
+        final reader = copy_check.Host()
+          ..action = (r) async {
+            entered.complete();
+            if (stop) await gate.future;
+            return copy_check.observed(r, 'input_changed');
+          };
+        reader.cancellation = () async {
+          gate.complete();
+        };
+        var owners = 0;
+        final host = NativeImportedLinkedDartDiagnosticsHost(
+          platformSupported: true,
+          createCopyCheck: () => reader,
+          loadAssets: () async => {
+            for (final name in sdkAssets) name: '# fixed',
+          },
+          createDiagnosticsWorkspace: () {
+            owners++;
+            throw StateError('unexpected staging');
+          },
+        );
+        final pending = expectLater(
+          host.diagnose(Fixture().diagnostics()),
+          throwsStateError,
+        );
+        await entered.future.timeout(const Duration(seconds: 3));
+        if (stop) await host.cancel();
+        await pending;
+        expect(reader.cancels, stop ? 1 : 0);
+        expect(reader.disposals, 1);
+        expect(owners, 0);
+        expect(host.cleanupConfirmed, true);
+        await host.dispose();
+      },
+    );
+  }
+  test(
+    'unknown reader cleanup before diagnostics staging stays blocked',
+    () async {
+      final reader = copy_check.Host()..cleanupConfirmed = false;
+      var owners = 0;
+      final host = NativeImportedLinkedDartDiagnosticsHost(
+        platformSupported: true,
+        createCopyCheck: () => reader,
+        loadAssets: () async => {for (final name in sdkAssets) name: '# fixed'},
+        createDiagnosticsWorkspace: () {
+          owners++;
+          throw StateError('unexpected staging');
+        },
+      );
+      await expectLater(
+        host.diagnose(Fixture().diagnostics()),
+        throwsStateError,
+      );
+      expect(reader.calls, 1);
+      expect(reader.disposals, 1);
+      expect(owners, 0);
+      expect(host.cleanupConfirmed, false);
+      await expectLater(host.recover(), throwsStateError);
+      await expectLater(
+        host.diagnose(Fixture().diagnostics()),
+        throwsStateError,
+      );
+      expect(reader.calls, 1);
+      await expectLater(host.dispose(), throwsStateError);
+    },
+  );
   test('unsupported captured diagnostics refuse before assets or original acquisition', () async {
     var loads = 0, owners = 0;
     final host = NativeImportedLinkedDartDiagnosticsHost(

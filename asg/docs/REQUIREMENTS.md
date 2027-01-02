@@ -44509,3 +44509,9 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 - F17-MAC-A1 / F20 under #404. A second database view acquired a diagnostics
   lease during delayed disposal. Verify peer exclusion while cancellation or
   teardown remains pending, retry after release and original recovery ownership.
+
+- F17-MAC-A1 / #404. If either saved copy changes between SDK approval
+  and isolated diagnostics, reject the changed comparison before creating
+  the staging workspace. After confirmed cleanup require fresh SDK review
+  for retry. Stop must cancel the comparison. Uncertain cleanup must keep
+  ownership blocked. Preserve the independent staging checks.
