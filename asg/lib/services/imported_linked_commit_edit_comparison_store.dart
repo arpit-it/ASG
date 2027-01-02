@@ -7,6 +7,7 @@ import '../models/imported_linked_commit_edit_record.dart';
 import '../models/imported_linked_commit_edit_comparison_request.dart';
 import 'imported_linked_commit_copy_store.dart';
 import 'imported_linked_commit_edit_store.dart';
+import 'imported_linked_commit_source_store.dart';
 import 'inspected_folder_store.dart';
 import 'record_storage.dart';
 import 'runtime_setup_store.dart';
@@ -80,6 +81,12 @@ class ImportedLinkedCommitEditComparisonStore {
   ImportedLinkedCommitCopyStore get _copies =>
       ImportedLinkedCommitCopyStore(records);
   bool get readBusy => _copies.readBusy;
+  // Comparison leases delegate through copies and proposals to the source store.
+  ImportedLinkedCommitSourceStore get _source =>
+      ImportedLinkedCommitSourceStore(records);
+  Stream<void> get cleanupChanges => _source.cleanupChanges;
+  void beginCleanup(Object token) => _source.beginCleanup(token);
+
   Object acquire() => _copies.acquire();
   void release(Object lease) => _copies.release(lease);
   void requireLease(Object lease) => _copies.requireLease(lease);

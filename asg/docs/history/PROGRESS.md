@@ -43578,3 +43578,17 @@ Ten additional local cases checked pending confirmations and retirement.
 Two physical Git repositories with separate databases retained their own
 histories through delayed cleanup and cold reopen. A second snapshot of
 the same open database then reproduced a conflicting read opportunity.
+
+### F17-MAC-A1 / F20 · #404 · 1 January 2027
+
+Linked source views now wait for Stop or disposal on the same open database. Ordinary peer reads remain available.
+
+606 Flutter passes, one skip, clean analysis/format and 114 policy tests. 393 selected tests on published head. Two overlapping disposals on identical local tree kept a third view blocked until both drained, independent repository available.
+
+I verified the exact tested tree cf90b24ad8de5bc88995b4c89a521a8a0eed180f on signed main. The local reviewer accepted the head under owner authorization. GitHub recorded a comment. Both required contexts passed on the current base with zero unresolved threads. The four CI job IDs below cover scope, selected regressions, Flutter and Python in that order.
+
+| PR | Tested head | Fresh review | Passing CI jobs | Protected merge | Main build |
+| --- | --- | --- | --- | --- | --- |
+| [#1744](https://github.com/arpit-it/ASG/pull/1744) | 7d2b2a89edfe180f997ae7f9826a55a29fb407b3 | [COMMENTED](https://github.com/arpit-it/ASG/pull/1744#pullrequestreview-6586604382) | [164787399375, 164787839815, 164788554255, 164788554286](https://github.com/arpit-it/ASG/actions/runs/53213454205) | f2e0876d3b059c3bd4f6bb8a32c10e1ac983c834 | [164788746720](https://github.com/arpit-it/ASG/actions/runs/53213879149/job/164788746720) |
+
+Next, edit comparison reproduced the same gap during a delayed load. Keep #404 open for remaining workflow and provider acceptance.
