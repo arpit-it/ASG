@@ -44505,3 +44505,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   could still acquire during disposal of a pending load. Verify both Stop
   and disposal block that acquisition until the load settles, permit retry,
   and leave the source, stored records and prior outputs unchanged.
+
+- F17-MAC-A1 / F20 under #404. A second database view acquired a diagnostics
+  lease during delayed disposal. Verify peer exclusion while cancellation or
+  teardown remains pending, retry after release and original recovery ownership.

@@ -43592,3 +43592,17 @@ I verified the exact tested tree cf90b24ad8de5bc88995b4c89a521a8a0eed180f on sig
 | [#1744](https://github.com/arpit-it/ASG/pull/1744) | 7d2b2a89edfe180f997ae7f9826a55a29fb407b3 | [COMMENTED](https://github.com/arpit-it/ASG/pull/1744#pullrequestreview-6586604382) | [164787399375, 164787839815, 164788554255, 164788554286](https://github.com/arpit-it/ASG/actions/runs/53213454205) | f2e0876d3b059c3bd4f6bb8a32c10e1ac983c834 | [164788746720](https://github.com/arpit-it/ASG/actions/runs/53213879149/job/164788746720) |
 
 Next, edit comparison reproduced the same gap during a delayed load. Keep #404 open for remaining workflow and provider acceptance.
+
+### F17-MAC-A1 / F20 · #404 · 1 January 2027
+
+Edit comparison Stop and disposal now keep peer database views blocked until the pending load settles.
+
+Analysis clean, 87 scoped tests and 114 guards passed. Corrected related run passed 480 with 26 skipped. Published revision passed 27 selected tests.
+
+I verified the exact tested tree 25279e3c4b6f5e6bee64f7ad53ee3636bc037e08 on signed main. The local reviewer accepted the head under owner authorization. GitHub recorded a comment. Both required contexts passed on the current base with zero unresolved threads. The four CI job IDs below cover scope, selected regressions, Flutter and Python in that order.
+
+| PR | Tested head | Fresh review | Passing CI jobs | Protected merge | Main build |
+| --- | --- | --- | --- | --- | --- |
+| [#1745](https://github.com/arpit-it/ASG/pull/1745) | 87293572c00fc1f2e9ee5ed12c4359cc6cc845a2 | [COMMENTED](https://github.com/arpit-it/ASG/pull/1745#pullrequestreview-6586875517) | [164808695086, 164809208888, 164810386389, 164810386378](https://github.com/arpit-it/ASG/actions/runs/53220186878) | 4c174e68acddd3b0f084f9849bd2f5a55dbb78ad | [164810624486](https://github.com/arpit-it/ASG/actions/runs/53220776086/job/164810624486) |
+
+Diagnostics disposal reproduced a separate peer acquisition during shutdown. #404 remains open for recovery and workflow acceptance.

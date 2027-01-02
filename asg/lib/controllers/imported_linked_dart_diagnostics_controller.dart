@@ -52,7 +52,11 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
        _reviewId = reviewId ?? _nonce,
        _runId = runId ?? _nonce {
     _retainedCleanup.listeners.add(_retainedCleanupChanged);
+    _cleanupChanges = store.comparisonStore.cleanupChanges.listen(
+      (_) => _retainedCleanupChanged(),
+    );
   }
+  late final StreamSubscription<void> _cleanupChanges;
   static final _cleanupOwners = Expando<_RetainedDiagnosticsCleanup>();
   _RetainedDiagnosticsCleanup get _retainedCleanup =>
       _cleanupOwners[store.records] ??= _RetainedDiagnosticsCleanup();
@@ -817,6 +821,7 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
   Future<void> stop() async {
     if (!canStop) return;
     _stopped = true;
+    if (_lease case final lease?) store.comparisonStore.beginCleanup(lease);
     _clearCurrent();
     Future<void>? future;
     if (_workerActive) {
@@ -888,6 +893,7 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
     // Retain only this actual owner; another store/cache or serialized record
     // cannot obtain the capability. Pending disposal/work still blocks recovery.
     if (_ownsCleanupLease) {
+      store.comparisonStore.beginCleanup(_lease!);
       final retained = _retainedCleanup.owner;
       if (retained == null || identical(retained, this)) {
         _retainedCleanup.owner = this;
@@ -895,6 +901,7 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
         _cleanupBlocked = true;
       }
     }
+    unawaited(_cleanupChanges.cancel());
     _retainedCleanup.listeners.remove(_retainedCleanupChanged);
     _disposeFuture = _disposeOwned();
     // Retire immediately; notifier teardown alone waits for listener unwind.
